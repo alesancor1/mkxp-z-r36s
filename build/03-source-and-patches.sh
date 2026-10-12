@@ -25,7 +25,16 @@ fi
 # shellcheck disable=SC1090
 source "$CONFIG"
 
-SRC=/root/mkxp-z
+TARGET_CONFIG="$ROOT/config/targets/armv7old.env"
+if [[ ! -f "$TARGET_CONFIG" ]]; then
+    echo "FATAL: missing target config: $TARGET_CONFIG" >&2
+    exit 1
+fi
+# shellcheck disable=SC1090
+source "$TARGET_CONFIG"
+
+SRC="$ROOT/.work/mkxp-z"
+mkdir -p "$ROOT/.work"
 ARCH="$MKXPZ_TARGET"
 DL="$SRC/linux/downloads/$ARCH"
 
@@ -80,13 +89,71 @@ cat > "$SRC/linux/target-$ARCH.sh" <<'EOF'
 # device's own libpthread). Matching the device's glibc avoids both.
 export ARCH=armv7old
 export ARCH_OPENSSL=linux-armv4
-export ARCH_CFLAGS="-mcpu=generic-armv7-a+vfpv3-d16 -mtune=generic-armv7-a+vfpv3-d16"
+export ARCH_CFLAGS="__MKXPZ_CPU_FLAGS__"
 export ARCH_CONFIGURE=arm-linux-gnueabihf
 export CC="$ARCH_CONFIGURE-gcc"
 export ARCH_CMAKE_TOOLCHAIN=toolchain-arm32.cmake
-export ARCH_MESON_TOOLCHAIN=meson-armv7.txt
+export ARCH_MESON_TOOLCHAIN=meson-armv7old.txt
 EOF
+
+# Inject CPU flags from config/targets/<target>.env into the generated script.
+python3 - "$SRC/linux/target-$ARCH.sh" "$MKXPZ_CPU_FLAGS" <<'PYFLAGS'
+import pathlib
+import shlex
+import sys
+
+path = pathlib.Path(sys.argv[1])
+flags = sys.argv[2]
+text = path.read_text()
+placeholder = 'export ARCH_CFLAGS="__MKXPZ_CPU_FLAGS__"'
+replacement = "export ARCH_CFLAGS=" + shlex.quote(flags)
+
+if text.count(placeholder) != 1:
+    raise SystemExit(f"FATAL: expected one CPU-flags placeholder in {path}")
+path.write_text(text.replace(placeholder, replacement, 1))
+PYFLAGS
+
 note "created linux/target-$ARCH.sh"
+
+# ---------------------------------------------------------------------------
+log "PATCH 1b: R36S-specific Meson cross-file"
+# Keep upstream's generic meson-armv7.txt unchanged. Generate a target-specific
+# cross-file and pass the configured CPU flags to both C and C++.
+python3 - "$SRC/linux/meson-armv7.txt" "$SRC/linux/meson-armv7old.txt" "$MKXPZ_CPU_FLAGS" <<'PYMESON'
+import pathlib
+import shlex
+import sys
+
+source = pathlib.Path(sys.argv[1])
+target = pathlib.Path(sys.argv[2])
+flags = shlex.split(sys.argv[3])
+
+if not source.is_file():
+    raise SystemExit(f"FATAL: missing upstream Meson cross-file: {source}")
+
+text = source.read_text()
+
+if "[built-in options]" in text:
+    raise SystemExit(
+        f"FATAL: {source} already has [built-in options]; "
+        "review it before generating the target-specific file."
+    )
+
+def quote(value):
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+meson_flags = ", ".join(quote(flag) for flag in flags)
+text = text.rstrip() + (
+    "\n\n[built-in options]\n"
+    f"c_args = [{meson_flags}]\n"
+    f"cpp_args = [{meson_flags}]\n"
+)
+
+target.write_text(text)
+print(f"Created {target}")
+print(f"C/C++ CPU flags: {flags}")
+PYMESON
+note "created linux/meson-armv7old.txt"
 
 # ---------------------------------------------------------------------------
 log "PATCH 2: SDL2 build flags (KMS/DRM video + ALSA audio, no D-Bus)"
@@ -312,7 +379,7 @@ git clone -q --depth 1 -b v1.2.11 https://github.com/alsa-project/alsa-lib alsa-
 note "SDL2 (mkxp-z fork) + KMS/DRM pageflip and latency fixes"
 rm -rf sdl2
 git clone -q https://github.com/mkxp-z/SDL sdl2 -b mkxp-z-2.28.1
-python3 /root/build/patch-kmsdrm.py
+python3 "$ROOT/build/patch-kmsdrm.py" "$SRC/linux/downloads/$ARCH/sdl2/src/video/kmsdrm"
 
 # SDL_image: clone ourselves and init ONLY the submodules we kept enabled,
 # because its external/download.sh unconditionally recurses into libjxl.

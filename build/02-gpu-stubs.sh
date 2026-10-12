@@ -18,8 +18,9 @@
 # ============================================================================
 set -euo pipefail
 
-SYSROOT=/root/xsysroot
-WORK=/root/build/gpu-stub-work
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$ROOT/.work/gpu-stub-work"
+SYSROOT="$ROOT/.work/xsysroot"
 
 log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 

@@ -1,6 +1,9 @@
 import pathlib, sys
 
-S = pathlib.Path("/root/mkxp-z/linux/downloads/armv7old/sdl2/src/video/kmsdrm")
+if len(sys.argv) != 2:
+    sys.exit("Usage: patch-kmsdrm.py <SDL2-src/video/kmsdrm>")
+
+S = pathlib.Path(sys.argv[1])
 
 # ---------------------------------------------------------------------------
 # PATCH A -- fall back to a synchronous pageflip when the async one is rejected.

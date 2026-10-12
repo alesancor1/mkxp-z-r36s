@@ -13,12 +13,13 @@
 # ============================================================================
 set -euo pipefail
 
-SRC=/root/mkxp-z
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/.work/mkxp-z"
 ARCH=armv7old
 LINUX="$SRC/linux"
 DL="$LINUX/downloads/$ARCH"
 PREFIX="$LINUX/build-$ARCH"
-STUBS=/root/xsysroot
+STUBS="$ROOT/.work/xsysroot"
 J=$(nproc)
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }

@@ -13,12 +13,13 @@
 # ============================================================================
 set -euo pipefail
 
-SRC=/root/mkxp-z
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/.work/mkxp-z"
 ARCH=armv7old
 PREFIX="$SRC/linux/build-$ARCH"
 BUILD="$SRC/build-$ARCH"
-PKG=/root/package
-OUT=/root/fire-ash-port.zip
+PKG="$ROOT/.work/package"
+OUT="$ROOT/.work/fire-ash-port.zip"
 SYSLIB=/usr/arm-linux-gnueabihf/lib
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -98,16 +99,16 @@ note "shipped: $(cd "$PKG/mkxp" && ls lib*.so* | tr '\n' ' ')"
 # frontend, but mkxp-z reads the pad through SDL and knows nothing about it, so
 # without this the only way out of the game is resetting the console.
 arm-linux-gnueabihf-gcc -O2 $ARCH_CFLAGS -Wall -Wextra \
-    -o "$PKG/mkxp/exitwatch" /root/build/exitwatch.c
+    -o "$PKG/mkxp/exitwatch" "$ROOT/build/exitwatch.c"
 arm-linux-gnueabihf-strip "$PKG/mkxp/exitwatch"
 note "exitwatch built ($(stat -c %s "$PKG/mkxp/exitwatch") bytes)"
 
 # Engine settings: fixes the clipped text and stops the whole game running in
 # slow motion when the hardware cannot sustain RPG Maker XP's 40 fps.
-cp /root/build/mkxp.json "$PKG/mkxp/mkxp.json"
+cp "$ROOT/build/mkxp.json" "$PKG/mkxp/mkxp.json"
 note "mkxp.json shipped (font metrics + frameSkip + printFPS)"
 
-cp /root/build/launcher.sh "$PKG/Fire Ash.sh"
+cp "$ROOT/build/launcher.sh" "$PKG/Fire Ash.sh"
 chmod +x "$PKG/Fire Ash.sh"
 
 ( cd "$PKG" && rm -f "$OUT" && zip -qr "$OUT" "Fire Ash.sh" mkxp/ )
