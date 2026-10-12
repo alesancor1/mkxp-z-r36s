@@ -14,8 +14,19 @@
 # ============================================================================
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="$ROOT/config/engine.env"
+
+if [[ ! -f "$CONFIG" ]]; then
+    echo "FATAL: missing engine config: $CONFIG" >&2
+    exit 1
+fi
+
+# shellcheck disable=SC1090
+source "$CONFIG"
+
 SRC=/root/mkxp-z
-ARCH=armv7old
+ARCH="$MKXPZ_TARGET"
 DL="$SRC/linux/downloads/$ARCH"
 
 log()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -41,7 +52,14 @@ PY
 log "Cloning mkxp-z"
 # ---------------------------------------------------------------------------
 rm -rf "$SRC"
-git clone -q --recurse-submodules https://github.com/mkxp-z/mkxp-z "$SRC"
+if [[ "$MKXPZ_COMMIT" == "UNPINNED" ]]; then
+    echo "FATAL: set MKXPZ_COMMIT to a full upstream commit SHA in $CONFIG" >&2
+    exit 1
+fi
+
+git clone -q --recurse-submodules "$MKXPZ_REPO" "$SRC"
+git -C "$SRC" checkout --detach "$MKXPZ_COMMIT"
+git -C "$SRC" submodule update --init --recursive
 mkdir -p "$DL"
 
 # ---------------------------------------------------------------------------
