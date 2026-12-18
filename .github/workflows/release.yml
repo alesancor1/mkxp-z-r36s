@@ -1,0 +1,94 @@
+# Releases one package, by hand: builds it from the commit the workflow runs
+# on, keeps it as the run's "release" artifact, then publishes that artifact
+# as a GitHub release (.github/release.sh): the zip and the sources, tagged at
+# that commit, with the package's commits since its previous release as the
+# changelog. Fails before building if the release or the tag exists, unless
+# overwrite is ticked.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to release, engine or a port (its folder in ports/)
+        required: true
+        type: string
+      tag:
+        description: Tag, <package>-<version> (anil-1.0.0)
+        required: true
+        type: string
+      overwrite:
+        description: Replace the release and the tag if they exist
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # adds -o pipefail
+
+env:
+  PACKAGE: ${{ inputs.package }}
+  TAG: ${{ inputs.tag }}
+  OVERWRITE: ${{ inputs.overwrite && '--overwrite' || '' }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    name: Build ${{ inputs.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the package and the tag
+        run: .github/release.sh check "$PACKAGE" "$TAG" $OVERWRITE
+      - uses: ./.github/actions/build-image
+      - run: make test
+      - id: keys
+        run: |
+          echo "sources=sources-${{ hashFiles('engine/sources.lock') }}" >> "$GITHUB_OUTPUT"
+          echo "deps=$(.github/release.sh deps-key)" >> "$GITHUB_OUTPUT"
+      - name: Cache sources
+        uses: actions/cache@v6
+        with:
+          path: .work/engine/src
+          key: ${{ steps.keys.outputs.sources }}
+      - name: Cache built libraries
+        uses: actions/cache@v6
+        with:
+          path: |
+            .work/engine/deps/.complete
+            .work/engine/deps/linux/build-armhf
+          key: ${{ steps.keys.outputs.deps }}
+      - run: make "$PACKAGE"   # a port builds the engine first
+      - run: .github/release.sh sources dist/sources.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            dist/${{ inputs.package }}.zip
+            dist/sources.tar.gz
+          if-no-files-found: error
+          compression-level: 0   # compressed already
+
+  release:
+    name: Release ${{ inputs.tag }}
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # tags and releases
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # tags and history, for the changelog
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - run: .github/release.sh publish "$PACKAGE" "$TAG" $OVERWRITE
