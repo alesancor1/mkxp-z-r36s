@@ -1,0 +1,72 @@
+Dependency build for ArkOS handhelds (mkxp-z linux/Makefile).
+
+- SDL2: KMSDRM video and ALSA audio, both dlopen()ed so the console's own
+  libraries are used; no D-Bus (desktop-only, and hosted where builds can't
+  always reach).
+- OpenAL Soft: ALSA backend required, so a missing ALSA fails the build
+  instead of the engine at runtime ("Could not detect an available audio
+  device").
+- SDL2_image: PNG/JPG only. JXL/AVIF/WEBP/TIF are never used by RPG Maker
+  games and pull in large vendored codecs.
+- FluidSynth: synthesis only. mkxp-z plays its output through OpenAL; its own
+  ALSA driver would add a hard libasound dependency.
+- No GNU libiconv: glibc already provides iconv.
+
+diff --git a/linux/Makefile b/linux/Makefile
+index 8fecca6..bafc3a2 100644
+--- a/linux/Makefile
++++ b/linux/Makefile
+@@ -6,7 +6,7 @@ ARCH_CONFIGURE ?= $(shell gcc -dumpmachine)
+ SDL_FLAGS := ${SDL_FLAGS}
+ SDL2_IMAGE_FLAGS := ${SDL2_IMAGE_FLAGS}
+ SDL2_TTF_FLAGS := ${SDL2_TTF_FLAGS}
+-OPENAL_FLAGS := -DALSOFT_CPUEXT_NEON=no ${OPENAL_FLAGS}
++OPENAL_FLAGS := -DALSOFT_CPUEXT_NEON=no -DALSOFT_BACKEND_ALSA=ON -DALSOFT_REQUIRE_ALSA=ON ${OPENAL_FLAGS}
+ OPENSSL_FLAGS := $(ARCH_OPENSSL) ${OPENSSL_FLAGS}
+ RUBY_FLAGS := ${RUBY_FLAGS}
+ 
+@@ -194,10 +194,13 @@ $(LIBDIR)/libSDL2.a: $(DOWNLOADS)/sdl2/cmakebuild/Makefile
+ 	cd $(DOWNLOADS)/sdl2/cmakebuild; \
+ 	make -j$(NPROC); make install
+ 
+-$(DOWNLOADS)/sdl2/cmakebuild/Makefile: $(DOWNLOADS)/sdl2/CMakeLists.txt $(LIBDIR)/libdbus-1.so.3.38.3
++$(DOWNLOADS)/sdl2/cmakebuild/Makefile: $(DOWNLOADS)/sdl2/CMakeLists.txt
+ 	cd $(DOWNLOADS)/sdl2; \
+ 	mkdir cmakebuild; cd cmakebuild; \
+-	$(CMAKE) -DBUILD_SHARED_LIBS=no -DSDL_DBUS=yes
++	$(CMAKE) -DBUILD_SHARED_LIBS=no \
++	-DSDL_DBUS=no \
++	-DSDL_KMSDRM=ON -DSDL_KMSDRM_SHARED=ON \
++	-DSDL_ALSA=ON -DSDL_ALSA_SHARED=ON
+ 
+ $(DOWNLOADS)/sdl2/CMakeLists.txt:
+ 	$(CLONE) $(GITHUB)/mkxp-z/SDL $(DOWNLOADS)/sdl2 -b mkxp-z-2.28.1
+@@ -232,8 +235,10 @@ $(DOWNLOADS)/sdl2_image/cmakebuild/Makefile: $(DOWNLOADS)/sdl2_image/CMakeLists.
+ 	-DSDL2IMAGE_PNG_SAVE=yes \
+ 	-DSDL2IMAGE_PNG_SHARED=no \
+ 	-DSDL2IMAGE_JPG_SHARED=no \
+-	-DSDL2IMAGE_JXL=yes \
+-	-DSDL2IMAGE_JXL_SHARED=no \
++	-DSDL2IMAGE_JXL=no \
++	-DSDL2IMAGE_AVIF=no \
++	-DSDL2IMAGE_WEBP=no \
++	-DSDL2IMAGE_TIF=no \
+ 	-DSDL2IMAGE_VENDORED=yes
+ 
+ $(DOWNLOADS)/sdl2_image/CMakeLists.txt:
+@@ -311,7 +316,7 @@ $(LIBDIR)/libfluidsynth.a: $(DOWNLOADS)/fluidsynth/cmakebuild/Makefile
+ 
+ $(DOWNLOADS)/fluidsynth/cmakebuild/Makefile: $(DOWNLOADS)/fluidsynth/CMakeLists.txt
+ 	cd $(DOWNLOADS)/fluidsynth; mkdir cmakebuild; cd cmakebuild; \
+-	$(CMAKE) -DBUILD_SHARED_LIBS=no -Denable-sdl3=no -Denable-readline=no -Dosal=embedded -Denable-libinstpatch=no -Denable-jack=no -Denable-portaudio=no -Denable-libsndfile=no -Denable-systemd=no -Denable-dbus=no
++	$(CMAKE) -DBUILD_SHARED_LIBS=no -Denable-sdl3=no -Denable-readline=no -Dosal=embedded -Denable-libinstpatch=no -Denable-jack=no -Denable-portaudio=no -Denable-libsndfile=no -Denable-systemd=no -Denable-dbus=no -Denable-alsa=no -Denable-oss=no -Denable-pulseaudio=no
+ 
+ $(DOWNLOADS)/fluidsynth/CMakeLists.txt:
+ 	$(CLONE) $(GITHUB)/FluidSynth/fluidsynth -b v2.5.0 --recurse-submodules $(DOWNLOADS)/fluidsynth
+@@ -363,5 +368,5 @@ powerwash: clean-downloads
+ clean-downloads:
+ 	-rm -rf downloads
+ 
+-deps-core: libtheora libvorbis pixman libpng physfs sdl2 sdl2image sdlsound sdl2ttf openal openssl fluidsynth uchardet iconv
++deps-core: libtheora libvorbis pixman libpng physfs sdl2 sdl2image sdlsound sdl2ttf openal openssl fluidsynth uchardet
+ everything: deps-core ruby

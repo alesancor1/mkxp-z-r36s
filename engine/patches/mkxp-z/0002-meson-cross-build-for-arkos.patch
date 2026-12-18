@@ -1,0 +1,66 @@
+Cross-build mkxp-z for ArkOS with GLES (meson.build, src/meson.build).
+
+- Use SDL2's bundled GLES2 definitions: the cross sysroot has no Khronos
+  headers.
+- Link with --as-needed so -lasound, which only dlopen() uses, does not
+  become a hard runtime dependency.
+- iconv comes from glibc; SDL2_image is built without the JXL/AVIF codecs
+  whose CMake targets the stock module list asks for.
+
+Note: src/meson.build uses CRLF line endings upstream; so does this diff.
+
+diff --git a/meson.build b/meson.build
+index 17bb062..5845c14 100644
+--- a/meson.build
++++ b/meson.build
+@@ -68,11 +68,20 @@ gfx_backend = get_option('gfx_backend')
+ if gfx_backend == 'gles'
+     # Needs to be manually set up for now
+     global_args += '-DGLES2_HEADER'
++    # The cross sysroot has no Khronos GLES2 headers; use the copies SDL2 bundles.
++    global_args += '-DSDL_USE_BUILTIN_OPENGL_DEFINITIONS'
+ elif gfx_backend == 'gl'
+     global_dependencies += dependency('gl')
+     # boop
+ endif
+ 
++# Drop DT_NEEDED entries nothing resolves against: the static link line names
++# -lasound, but only dlopen() uses it, so a console without ALSA can still
++# start the engine (the launcher then retries with silent audio).
++if host_system == 'linux'
++    global_link_args += '-Wl,--as-needed'
++endif
++
+ # ====================
+ # Main source
+ # ====================
+diff --git a/src/meson.build b/src/meson.build
+index 4ce97ae..6bb2898 100755
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -22,9 +22,9 @@ uchardet = dependency('uchardet', static: build_static)
+ # building the sub project.
+ # It looks like upstream SDL_image fixed this for SDL3, so we can hopefully
+ # remove this workaround after eventually upgrading to SDL3.
+-sdl2_image = dependency('SDL2_image', modules: ['SDL2_image::SDL2_image-static', 'SDL2_image::brotlidec-static', 'SDL2_image::brotlicommon-static', 'SDL2_image::hwy', 'SDL2_image::jxl_dec-static'], static: build_static, method: 'cmake', required: false)
++sdl2_image = dependency('SDL2_image', modules: ['SDL2_image::SDL2_image-static'], static: build_static, method: 'cmake', required: false)
+ if sdl2_image.found() == false
+-    sdl2_image = dependency('SDL2_image', modules: ['SDL2_image::SDL2_image-static', 'SDL2_image::brotlidec-static', 'SDL2_image::brotlicommon-static', 'SDL2_image::hwy', 'SDL2_image::jxl_dec-static'], static: build_static)
++    sdl2_image = dependency('SDL2_image', modules: ['SDL2_image::SDL2_image-static'], static: build_static)
+ endif
+ 
+ if host_system == 'windows'
+@@ -32,10 +32,9 @@ if host_system == 'windows'
+     iconv = compilers['cpp'].find_library('iconv', static: build_static)
+ else
+     bz2 = compilers['cpp'].find_library('bz2')
+-    # FIXME: Specifically asking for static doesn't work if iconv isn't
+-    # installed in the system prefix somewhere
+-    iconv = compilers['cpp'].find_library('iconv')
+-    global_dependencies += compilers['cpp'].find_library('charset')
++    # glibc provides iconv_open/iconv/iconv_close, the only iconv functions
++    # mkxp-z uses, so no separate libiconv/libcharset is linked.
++    iconv = declare_dependency()
+ endif
+ 
+ # If OpenSSL is present, you get HTTPS support

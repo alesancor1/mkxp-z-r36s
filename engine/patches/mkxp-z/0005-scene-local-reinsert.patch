@@ -1,0 +1,61 @@
+Re-sort a scene element locally when its z changes.
+
+Scene::reinsert removed the element and walked the sorted list from its head
+to find the new position, so every z change cost a full pass over the
+viewport. Pokémon Essentials v21 draws each map tile as its own sprite (~660
+in the map viewport) and every character sprite's z follows its screen y, so
+while the map scrolls vertically each event re-sorted past all the tiles on
+every frame. The element now moves from where it is; the resulting order is
+identical (operator< is a strict total order).
+
+diff --git a/src/display/gl/scene.cpp b/src/display/gl/scene.cpp
+index 21760aa..551d882 100644
+--- a/src/display/gl/scene.cpp
++++ b/src/display/gl/scene.cpp
+@@ -74,8 +74,44 @@ void Scene::insertAfter(SceneElement &element, SceneElement &after)
+ 
+ void Scene::reinsert(SceneElement &element)
+ {
+-	elements.remove(element.link);
+-	insert(element);
++	IntruListLink<SceneElement> &link = element.link;
++	IntruListLink<SceneElement> *end = elements.end();
++
++	if (!link.next)
++	{
++		insert(element);
++		return;
++	}
++
++	/* The list is kept sorted by operator<, a strict total order, so an
++	 * element whose key changed only has to move past its neighbours:
++	 * search from where it is instead of from the head. This yields the same
++	 * position as remove() + insert(), without walking the whole list each
++	 * time a sprite's z changes. That happens to every character sprite on
++	 * each frame the map scrolls vertically, with hundreds of tile sprites in
++	 * the same viewport. */
++	IntruListLink<SceneElement> *iter = link.prev;
++
++	if (iter != end && element < *iter->data)
++	{
++		while (iter != end && element < *iter->data)
++			iter = iter->prev;
++
++		elements.remove(link);
++		elements.insertBefore(link, *iter->next);
++		return;
++	}
++
++	iter = link.next;
++
++	if (iter != end && *iter->data < element)
++	{
++		while (iter != end && *iter->data < element)
++			iter = iter->next;
++
++		elements.remove(link);
++		elements.insertBefore(link, *iter);
++	}
+ }
+ 
+ void Scene::notifyGeometryChange()

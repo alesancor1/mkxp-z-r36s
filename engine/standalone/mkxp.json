@@ -1,0 +1,14 @@
+{
+    // Starting point for ports/<id>/mkxp.json. mkxp-z reads it from the port
+    // folder, then switches to gameFolder; other paths are relative to that.
+    "gameFolder": "game",
+    "preloadScript": ["../r36s/preload.rb"],
+
+    // Copy the game's own settings (from its mkxp.json, if it has one) below.
+    // Text clipped at the bottom? Real font heights usually fix it:
+    // "fontHeightReporting": 1,
+    // "fontOutlineCrop": false,
+
+    "smoothScaling": 0,
+    "printFPS": false
+}

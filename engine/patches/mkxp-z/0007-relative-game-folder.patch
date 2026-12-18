@@ -1,0 +1,24 @@
+Resolve a relative directory before changing into it.
+
+filesystemImpl::setCurrentDirectory changed into the path, then checked that
+the new current directory was that path. A relative path then named a folder
+inside the new directory (game/game), so the check failed, and a relative
+gameFolder in mkxp.json, such as the ports' "game", stopped mkxp-z at startup
+with "Failed to check current path." and an uncaught "Unable to switch into
+gameFolder". The path is now made absolute first.
+
+diff --git a/src/filesystem/filesystemImpl.cpp b/src/filesystem/filesystemImpl.cpp
+index 1d79dee..28df59e 100644
+--- a/src/filesystem/filesystemImpl.cpp
++++ b/src/filesystem/filesystemImpl.cpp
+@@ -44,7 +44,9 @@ std::string filesystemImpl::contentsOfFileAsString(const char *path) {
+ 
+ // chdir and getcwd do not support unicode on Windows
+ bool filesystemImpl::setCurrentDirectory(const char *path) {
+-    fs::path stdPath(path);
++    // Absolute, since the check below runs after the change, when a relative
++    // path would name a folder inside the new current directory.
++    fs::path stdPath = fs::absolute(fs::path(path));
+     fs::current_path(stdPath);
+     bool ret;
+ 

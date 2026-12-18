@@ -1,4 +1,10 @@
-# Build output; publish the zip as a GitHub Release asset instead of committing it.
+# Your copies of the games: game data is copyrighted and never enters git.
+/ports/*/game/
+
+# Recreated from the repository: the build workspace and zips (make), tools
+# and REA's skill (make tools)
+/.work/
+/dist/
+/.tools/
+/.claude/skills/reverse-engineer-anything/
 *.zip
-build-*/
-downloads/
