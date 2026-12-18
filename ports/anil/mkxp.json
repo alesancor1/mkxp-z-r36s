@@ -1,0 +1,26 @@
+{
+    // Pokémon Añil 4.1.1. Settings from the game's own mkxp.json, plus the
+    // port's script loader and the font settings below. Paths below are
+    // relative to gameFolder.
+    "gameFolder": "game",
+    "preloadScript": ["../r36s/preload.rb"],
+
+    "windowTitle": "Pokémon Añil 4.0",
+    "defScreenW": 512,
+    "defScreenH": 384,
+    "midiSoundFont": "soundfont.sf2",
+    "subImageFix": true,
+    "vsync": true,
+    "syncToRefreshrate": true,
+
+    // The game's Power Green fonts store their descender as positive, so the
+    // line height mkxp-z reports by default is 17 px at size 27 while letters
+    // reach row 22: the game draws each text in a box that tall, and the
+    // lower half of every lowercase letter is cut off. Report the real
+    // height of each text instead, and keep the outlines whole.
+    "fontHeightReporting": 1,
+    "fontOutlineCrop": false,
+
+    "smoothScaling": 0,
+    "printFPS": false
+}

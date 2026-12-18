@@ -1,0 +1,26 @@
+Advanced AI off: trainers battle with Pokémon Essentials' standard AI and
+lead with their first Pokémon, as in the copy of the game this port was
+first played with. Lead selection has its own switch, so both are off.
+
+diff --git a/Plugins/Advanced AI System/1_Core/0_Settings.rb b/Plugins/Advanced AI System/1_Core/0_Settings.rb
+index 84d45bf..87d17ec 100644
+--- a/Plugins/Advanced AI System/1_Core/0_Settings.rb	
++++ b/Plugins/Advanced AI System/1_Core/0_Settings.rb	
+@@ -9,7 +9,7 @@ module AdvancedAI
+   # ============================================================================
+   
+   # Enable/Disable the entire system
+-  ENABLED = true
++  ENABLED = false
+   
+   # Auto-activate with Challenge Modes plugin (if installed)
+   ACTIVATE_WITH_CHALLENGE_MODES = true
+@@ -41,7 +41,7 @@ module AdvancedAI
+   # When true, AI trainers will pick an optimal lead Pokemon based on matchup
+   # analysis instead of always sending out the first party member.
+   # Requires the trainer's skill level to qualify for Advanced AI.
+-  ENABLE_LEAD_SELECTION = true
++  ENABLE_LEAD_SELECTION = false
+   
+   # Skill level for wild Pokemon when AI is enabled (0-100)
+   # 0     = Random moves (vanilla behavior)

@@ -1,0 +1,57 @@
+# Pokémon Añil
+
+Port of Pokémon Añil 4.1.1 by LBDS (Pokémon Essentials v21.1) to the R36S.
+**The game is not included**: you need your own copy.
+
+## Install
+
+1. Download `anil-<version>.zip` from the repository's releases and copy its
+   `ports/` folder to the root of the SD card's roms partition (`EASYROMS`).
+   It adds `ports/Pokemon Anil.sh` and `ports/anil/`.
+2. Copy the game (the folder with `Game.ini`) into `ports/anil/game/`.
+3. Restart EmulationStation and start **Pokemon Anil** from Ports.
+
+Saves are kept in `/home/ark/.local/share/Pokemon Anil/`, outside the port
+folder, so updating the port keeps them. An older install in
+`/roms/ports/mkxp/` can be deleted together with its launcher once this one
+runs. If the game doesn't start, `ports/anil/logs/mkxp-z.log` says why.
+
+## Changes
+
+- Settings: the game's own `mkxp.json` options, plus the fix loader and the
+  real height of each text, without which the lower half of the letters is
+  cut off, in `ports/anil/mkxp.json`.
+- Fixes in `ports/anil/r36s/fixes/`:
+  - Tilemap: skips redundant per-frame tile updates while scrolling.
+  - Trainer bars: repainted only when their darkness changes, instead of on
+    every frame while a trainer can see you.
+  - Pokémon Centres: no online counter (Cable Club, Mystery Gift: they need
+    the internet), furniture in its place.
+  - Cerulean Cave: a Wobbuffet heals your Pokémon where Nurse Joy does, and
+    stays when she leaves.
+  - Typing (names; searching the Bag, Pokédex and PC; mail): always on the
+    game's own on-screen keyboard, its "Cursor" text entry, since everything
+    else waits for a real keyboard. The option is gone from Options. D-pad
+    and A choose, B deletes, Y goes to OK. Texts other than names hold the
+    14 characters that keyboard shows.
+- Patches in `ports/anil/r36s/patches/`, to the game's plugins:
+  - Advanced AI off: trainers use Pokémon Essentials' standard AI.
+  - Randomizer: 30% of random moves share a type with the Pokémon, not 15%.
+- 512 MB of compressed swap while playing, set in `ports/Pokemon Anil.sh`.
+
+## Known issues
+
+- Toggling turbo slows the game for about 4 seconds: the game reloads the turbo
+  icon from disk on every frame while it is shown.
+
+## Build
+
+The port is `ports/anil/` in the repository: its launcher, settings, fixes
+and patches, plus the fixes in `engine/profiles/essentials-v21/`. The
+repository's `CONTRIBUTING.md` explains how to build it.
+
+## Licences
+
+The engine is GPLv3 as built; its complete source is attached to the release
+this zip comes from. `ports/anil/engine/licenses/` holds every component's
+licence. The game belongs to its authors.
