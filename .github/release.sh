@@ -146,7 +146,7 @@ publish() {   # <package> <version> [--overwrite]
     cp "$ROOT/dist/sources.tar.gz" "$out/assets/$tag-sources.tar.gz"
     notes "$package" "$tag" "$sha" > "$out/notes.md"
     game_version=$(port_env "$package" GAME_VERSION)
-    title="$(port_env "$package" PORT_TITLE)${game_version:+ $game_version} ($tag)"
+    title="$(port_env "$package" PORT_TITLE)${game_version:+ $game_version} (v${tag#"$package"-})"
     if [[ -n $found ]]; then   # only now that the new release is ready
         note "replacing the $found $tag"
         if [[ $found == release* ]]; then gh release delete "$tag" --yes --cleanup-tag; fi

@@ -233,7 +233,7 @@ class ReleaseTest < Minitest::Test
     run!("publish", "demo", "1.1")
     release = github_release("demo-1.1")
     assert_equal head, release["target"]
-    assert_equal "Demo 2.0 (demo-1.1)", release["title"]
+    assert_equal "Demo 2.0 (v1.1)", release["title"]
     assert_equal %w[demo-1.1-sources.tar.gz demo-1.1.zip], release["assets"].sort
     assert_match(/^## Changes\n\nSince demo-1:\n\n- fix\(demo\): typing \(\h+\)\n\z/, release["notes"])
     assert_includes release["notes"], "into `ports/demo/game/`"
@@ -246,7 +246,7 @@ class ReleaseTest < Minitest::Test
     built("engine")
     run!("publish", "engine", "1.0.0")
     release = github_release("engine-1.0.0")
-    assert_equal "mkxp-z (engine-1.0.0)", release["title"]
+    assert_equal "mkxp-z (v1.0.0)", release["title"]
     assert_equal %w[engine-1.0.0-sources.tar.gz engine-1.0.0.zip], release["assets"].sort
     assert_match(/\n## Changes\n\nFirst release\.\n\z/, release["notes"])
   end
