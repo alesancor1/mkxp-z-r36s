@@ -1,0 +1,21 @@
+R2 on gamepads whose triggers are buttons: SDL 4b1dd54a5623, back-ported.
+
+SDL's automatic Linux mapping tested the left trigger's flag before mapping
+BTN_TR2, so a gamepad whose triggers are buttons (BTN_TL2 and BTN_TR2, as on
+the R36S) got a left trigger and no right one: R2 reached no game. SDL fixed
+it after the 2.28.1 branch the engine pins: "Fixed mapping BTN_TR2 to right
+trigger", Sam Lantinga, 2023-07-08, libsdl-org/SDL commit 4b1dd54a5623.
+
+diff --git a/src/joystick/linux/SDL_sysjoystick.c b/src/joystick/linux/SDL_sysjoystick.c
+index 41c4a07..538e562 100644
+--- a/src/joystick/linux/SDL_sysjoystick.c
++++ b/src/joystick/linux/SDL_sysjoystick.c
+@@ -2044,7 +2044,7 @@ static SDL_bool LINUX_JoystickGetGamepadMapping(int device_index, SDL_GamepadMap
+ #endif
+     }
+ 
+-    if (!(mapped & MAPPED_TRIGGER_LEFT) && joystick->hwdata->has_key[BTN_TR2]) {
++    if (!(mapped & MAPPED_TRIGGER_RIGHT) && joystick->hwdata->has_key[BTN_TR2]) {
+         out->righttrigger.kind = EMappingKind_Button;
+         out->righttrigger.target = joystick->hwdata->key_map[BTN_TR2];
+         mapped |= MAPPED_TRIGGER_RIGHT;

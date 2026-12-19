@@ -1,0 +1,38 @@
+SELECT, START, L3 and R3 on handhelds built like the ODROID-GO Super.
+
+The R36S's gamepad (like the RG351MP's) sends SELECT, START, L3 and R3 as
+BTN_TRIGGER_HAPPY1-4 (buttons 12-15). SDL's automatic Linux mapping, which
+the engine relies on for gamepads missing from its database, knows only
+BTN_SELECT, BTN_START, BTN_THUMBL and BTN_THUMBR, so those four buttons
+reached no game. Map them when a gamepad has the HAPPY codes and lacks the
+standard ones.
+
+diff --git a/src/joystick/linux/SDL_sysjoystick.c b/src/joystick/linux/SDL_sysjoystick.c
+index e6db867..41c4a07 100644
+--- a/src/joystick/linux/SDL_sysjoystick.c
++++ b/src/joystick/linux/SDL_sysjoystick.c
+@@ -1883,6 +1883,24 @@ static SDL_bool LINUX_JoystickGetGamepadMapping(int device_index, SDL_GamepadMap
+ #endif
+     }
+ 
++    /* Handhelds built like the ODROID-GO Super (R36S, RG351MP, ...) send
++       SELECT, START, L3 and R3 as BTN_TRIGGER_HAPPY1-4 rather than BTN_SELECT,
++       BTN_START, BTN_THUMBL and BTN_THUMBR: without this they have no mapping. */
++    if (!joystick->hwdata->has_key[BTN_SELECT] && !joystick->hwdata->has_key[BTN_START] &&
++        joystick->hwdata->has_key[BTN_TRIGGER_HAPPY1] && joystick->hwdata->has_key[BTN_TRIGGER_HAPPY2]) {
++        out->back.kind = EMappingKind_Button;
++        out->back.target = joystick->hwdata->key_map[BTN_TRIGGER_HAPPY1];
++        out->start.kind = EMappingKind_Button;
++        out->start.target = joystick->hwdata->key_map[BTN_TRIGGER_HAPPY2];
++        if (!joystick->hwdata->has_key[BTN_THUMBL] && !joystick->hwdata->has_key[BTN_THUMBR] &&
++            joystick->hwdata->has_key[BTN_TRIGGER_HAPPY3] && joystick->hwdata->has_key[BTN_TRIGGER_HAPPY4]) {
++            out->leftstick.kind = EMappingKind_Button;
++            out->leftstick.target = joystick->hwdata->key_map[BTN_TRIGGER_HAPPY3];
++            out->rightstick.kind = EMappingKind_Button;
++            out->rightstick.target = joystick->hwdata->key_map[BTN_TRIGGER_HAPPY4];
++        }
++    }
++
+     /*
+        According to the specs the D-Pad, the shoulder buttons and the triggers
+        can be digital, or analog, or both at the same time.
