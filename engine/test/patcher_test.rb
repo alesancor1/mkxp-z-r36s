@@ -48,10 +48,10 @@ class PatcherTest < Minitest::Test
   end
 
   def test_reads_quoted_paths
-    path = "Plugins/Misc Scripts Añil/000_x.rb"
+    path = "Plugins/Misc Scripts Año/000_x.rb"
     quoted = patch(path, "@@ -1 +1 @@\n-line 1\n+line one\n",
-                   from: '"a/Plugins/Misc Scripts A\\303\\261il/000_x.rb"',
-                   to: '"b/Plugins/Misc Scripts A\\303\\261il/000_x.rb"')
+                   from: '"a/Plugins/Misc Scripts A\\303\\261o/000_x.rb"',
+                   to: '"b/Plugins/Misc Scripts A\\303\\261o/000_x.rb"')
     assert_equal SCRIPT.sub("line 1\n", "line one\n"), apply(SCRIPT, quoted, path)
   end
 
@@ -80,15 +80,15 @@ class PatcherTest < Minitest::Test
   def test_names_scripts_as_extracted
     assert_equal "Scripts/0007_[[ Main ]].rb", P.script_path(7, "[[ Main ]]")
     assert_equal "Scripts/0426_a_b_.rb", P.script_path(426, "a/b:")
-    assert_equal "Plugins/Barra Dominantes_Bosses/sub/x.rb", P.plugin_path("Barra Dominantes/Bosses", "sub\\x.rb")
+    assert_equal "Plugins/Boss Bars_Extra/sub/x.rb", P.plugin_path("Boss Bars/Extra", "sub\\x.rb")
   end
 
   # RPG Maker XP saved names without an encoding; some are not even UTF-8.
   def test_matches_names_saved_as_binary
-    scripts = [[1, "Añil".b, "", "line 1\n"], [2, "Ma\xF1ana:".b, "", "line 1\n"]]
+    scripts = [[1, "Año".b, "", "line 1\n"], [2, "Ma\xF1ana:".b, "", "line 1\n"]]
     texts = P.script_texts(scripts)
     hunk = "@@ -1 +1 @@\n-line 1\n+changed\n"
-    both = patch("x", hunk, from: '"a/Scripts/0000_A\\303\\261il.rb"', to: '"b/Scripts/0000_A\\303\\261il.rb"') +
+    both = patch("x", hunk, from: '"a/Scripts/0000_A\\303\\261o.rb"', to: '"b/Scripts/0000_A\\303\\261o.rb"') +
            patch("x", hunk, from: '"a/Scripts/0001_Ma\\361ana_.rb"', to: '"b/Scripts/0001_Ma\\361ana_.rb"')
     assert_equal 2, P.apply_patch!(P.parse(both), texts).size
   end
