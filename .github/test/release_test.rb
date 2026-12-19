@@ -251,6 +251,12 @@ class ReleaseTest < Minitest::Test
     assert_match(/\n## Changes\n\nFirst release\.\n\z/, release["notes"])
   end
 
+  def test_a_version_given_with_its_v_is_titled_once
+    built("engine")
+    run!("publish", "engine", "v1.0.0")
+    assert_equal "mkxp-z (v1.0.0)", github_release("engine-v1.0.0")["title"]
+  end
+
   def test_publish_refuses_what_exists
     built("demo")
     on_github("releases", "demo-1")
