@@ -22,8 +22,9 @@ module R36S
   # module prepended to owner), without file names or line numbers: the same
   # source gives the same checksum in any game. A fix that replaces some of a
   # method's work checks with it that the game left the method as the fix
-  # expects. nil if owner doesn't define meth itself.
-  def self.instructions_crc(owner, meth)
+  # expects. nil if owner doesn't define meth itself. strings: false leaves
+  # the text of string literals out, for a method games translate.
+  def self.instructions_crc(owner, meth, strings: true)
     return nil unless owner.method_defined?(meth) || owner.private_method_defined?(meth)
     m = owner.instance_method(meth)
     m = m.super_method while m && m.owner != owner
@@ -31,7 +32,8 @@ module R36S
     return nil unless iseq
     require "zlib" unless defined?(Zlib)   # mkxp-z loads it before any script
     text = iseq.disasm.lines.map do |line|
-      line.sub(/^((?:\| )*== disasm: #<ISeq:[^@]*)@.*$/, '\1>').sub(/\s*\(\s*\d+\)(\[[A-Za-z]+\])?\s*$/, "").rstrip
+      line = line.sub(/^((?:\| )*== disasm: #<ISeq:[^@]*)@.*$/, '\1>').sub(/\s*\(\s*\d+\)(\[[A-Za-z]+\])?\s*$/, "").rstrip
+      strings ? line : line.gsub(/"(?:[^"\\]|\\.)*"/, '""')
     end
     Zlib.crc32(text.join("\n"))
   end
