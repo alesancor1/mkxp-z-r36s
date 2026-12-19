@@ -1,0 +1,41 @@
+# What each console button does in Pokémon Añil. Edit, save, and start the
+# game again. One line per button:
+#
+#     <button> = <what it does>
+#
+# Buttons, as printed on the console: a b x y l1 r1 l2 r2 l3 r3 select start
+# up down left right. The left stick always moves.
+#
+# What a button can do, by the game's own names:
+#     USE       confirm, talk
+#     BACK      cancel; opens the menu on the map
+#     ACTION    run while held; sorts the Bag
+#     SPECIAL   registered items on the map; searches the Bag
+#     JUMPUP    page up in lists
+#     JUMPDOWN  page down in lists
+#     AUX1      turbo: game speed x1, x2, x2.5
+#     AUX2      jump to the box name in the PC
+#     UP DOWN LEFT RIGHT
+# Several at once: "x = BACK ACTION". Nothing: "select =".
+# SELECT and START together quit the game, whatever they are set to here.
+
+a      = USE
+b      = BACK
+x      = ACTION
+y      = JUMPUP
+l1     = AUX1
+r1     = AUX2
+l2     =
+r2     =
+l3     = JUMPDOWN
+r3     = SPECIAL
+select =
+start  =
+up     = UP
+down   = DOWN
+left   = LEFT
+right  = RIGHT
+
+# Examples:
+#     x = BACK          X opens the menu
+#     start = SPECIAL   START searches the Bag

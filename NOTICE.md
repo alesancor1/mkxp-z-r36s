@@ -1,8 +1,7 @@
 # Notices
 
 This repository's own files (build scripts, engine patches, launchers, Ruby
-scripts, `exitwatch.c`) are licensed under the GPL, version 2 or later; see
-`LICENSE`.
+scripts) are licensed under the GPL, version 2 or later; see `LICENSE`.
 
 ## The engine package
 

@@ -11,14 +11,14 @@ engine/
   build/             build scripts, and the Docker image everything builds in
   sources.lock       every upstream source, pinned by commit or checksum
   patches/           changes to mkxp-z and SDL2, applied in name order
-  runtime/           shipped with every port: launch steps, quit helper, Ruby loader
+  runtime/           shipped with every port: launch steps, Ruby loader
   profiles/          fixes shared by games on one framework (essentials-v21/)
   standalone/        the engine's own package: an empty port for any game
   test/
 ports/
   build/             packaging, script decompiler, reverse-engineering tools, test/
-  <id>/              one game: port.env, launcher.sh, mkxp.json, README.md, fixes/,
-                     patches/, test/
+  <id>/              one game: port.env, launcher.sh, mkxp.json, controls.txt,
+                     README.md, fixes/, patches/, test/
     game/            your copy of the game, ignored by git
 .github/             CI: test and release workflows, and their script
 ```
@@ -53,12 +53,14 @@ settings in `engine/build/lib.sh`. Logs are in `.work/engine/logs/`.
 
 1. Put your copy of the game in `ports/<id>/game/`, as its authors ship it.
    Ids are lowercase letters, digits and `_`.
-2. Add `port.env`, `launcher.sh`, `mkxp.json` and `README.md` to
-   `ports/<id>/`, taking `ports/anil/` as the example. `GAME_SHA256` lists
+2. Add `port.env`, `launcher.sh`, `mkxp.json`, `controls.txt` and `README.md`
+   to `ports/<id>/`, taking `ports/anil/` as the example. `GAME_SHA256` lists
    files that identify the game version: `DEV=1` builds refuse a copy that
    doesn't match. `launcher.sh` goes in `/roms/ports` as `LAUNCHER`, and runs
-   the steps in `engine/runtime/launch.sh`. `README.md` goes next to `ports/`
-   in the zip.
+   the steps in `engine/runtime/launch.sh`. `controls.txt` sets what each
+   button does, in the game's own words where it has them: the first start
+   copies it next to the game for players to edit, and updates keep it.
+   `README.md` goes next to `ports/` in the zip.
 3. `make <id> DEV=1`, install it, and play with the `profile` file to find
    what is slow. Reverse-engineer the game to find out why (see `AGENTS.md`).
 4. Change the game in one of two ways. The game's files are never modified:

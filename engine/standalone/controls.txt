@@ -1,0 +1,31 @@
+# What each console button does in the game. Edit, save, and start the game
+# again. One line per button:
+#
+#     <button> = <RPG Maker buttons>
+#
+# Buttons, as printed on the console: a b x y l1 r1 l2 r2 l3 r3 select start
+# up down left right. The left stick always moves.
+#
+# RPG Maker buttons: C (confirm), B (cancel, menu), A X Y Z L R, UP DOWN LEFT
+# RIGHT, SHIFT CTRL ALT, F5 F6 F7 F8 F9. What A, X, Y, Z, L and R do depends
+# on the game. Pokémon Essentials' names for them work too: USE BACK ACTION
+# JUMPUP JUMPDOWN SPECIAL AUX1 AUX2.
+# Several at once: "x = B A". Nothing: "select =".
+# SELECT and START together quit the game, whatever they are set to here.
+
+a      = C
+b      = B
+x      = A
+y      = X
+l1     = L
+r1     = R
+l2     =
+r2     =
+l3     = Y
+r3     = Z
+select =
+start  =
+up     = UP
+down   = DOWN
+left   = LEFT
+right  = RIGHT

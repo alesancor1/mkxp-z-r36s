@@ -2,10 +2,11 @@
 # Package a port folder (one with port.env) as a zip: the port's README.md,
 # and ports/ to copy to the root of the SD card's roms partition. ports/ holds
 # the port's launcher.sh, as LAUNCHER, and ports/<PORT_DIR>/ with the engine,
-# the Ruby scripts and the game folder, empty unless a game is given. A game is
-# copied as it is, and must be the version the port was made for; its scripts
-# are also decompiled into .work/ports/<port>/scripts/. Packages with a game
-# are for your own console: never share them.
+# the port's mkxp.json, the Ruby scripts and default controls in r36s/, and
+# the game folder, empty unless a game is given. A game is copied as it is,
+# and must be the version the port was made for; its scripts are also
+# decompiled into .work/ports/<port>/scripts/. Packages with a game are for
+# your own console: never share them.
 #
 #   ports/build/package.sh <port dir> <zip> [<game dir>]
 #
@@ -54,6 +55,9 @@ chmod +x "$STAGE/ports/$LAUNCHER"
 cp -a "$ENGINE_OUT" "$P/engine"
 cp "$ROOT/engine/runtime/launch.sh" "$P/engine/"   # the steps launchers call
 cp "$PORT_SRC/mkxp.json" "$P/"
+# Default controls: the first start copies them into the port folder, where
+# updates leave the player's edits alone (launch.sh).
+cp "$PORT_SRC/controls.txt" "$P/r36s/"
 cp "$PORT_SRC/README.md" "$STAGE/"
 
 # Ruby scripts: the loader and profiler, then the fixes, loaded in name order.

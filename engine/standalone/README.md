@@ -23,6 +23,8 @@ names, and put the new folder's name in the launcher's `source` line.
   settings here: the game's copy is not read.
 - Text cut off at the bottom: set `"fontHeightReporting": 1` and
   `"fontOutlineCrop": false`.
+- `ports/mkxp-z/controls.txt` sets what each button does; it explains how.
+  The first start creates it, and updates keep your edits.
 - Large games: uncomment `zram 512` in `ports/mkxp-z.sh` for 512 MB of
   compressed swap.
 - Ruby fixes: `.rb` files in `ports/mkxp-z/r36s/fixes/` load in name order

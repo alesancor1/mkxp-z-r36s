@@ -16,6 +16,23 @@ folder, so updating the port keeps them. An older install in
 `/roms/ports/mkxp/` can be deleted together with its launcher once this one
 runs. If the game doesn't start, `ports/anil/logs/mkxp-z.log` says why.
 
+## Controls
+
+| Button | In the game |
+|---|---|
+| A | Confirm, talk |
+| B | Cancel; the menu |
+| X | Run while held; sort the Bag |
+| Y, L3 | Page up, page down |
+| L1 | Turbo: x1, x2, x2.5 |
+| R1 | Box name in the PC |
+| R3 | Registered items; search the Bag |
+| SELECT+START | Quit |
+
+`ports/anil/controls.txt` sets what each button does: the first start
+creates it with the controls above, and updates keep your edits. Edit it and
+start the game again: `x = BACK`, for example, opens the menu with X.
+
 ## Changes
 
 - Settings: the game's own `mkxp.json` options, plus the fix loader and the

@@ -8,7 +8,9 @@
 #   zram <MB>      that much compressed swap until the game quits
 #   play           the game in game/; SELECT+START quits
 #
-# Optional empty files in the port folder:
+# controls.txt in the port folder sets what each button does: the first start
+# copies the port's defaults there from r36s/, and updates leave it alone.
+# Optional empty files there:
 #   debug     verbose SDL log + CPU/temperature/memory samples in logs/
 #   profile   per-second frame timings in logs/
 #   no-zram   no compressed swap
@@ -73,6 +75,8 @@ export RUBY_GC_HEAP_FREE_SLOTS=${RUBY_GC_HEAP_FREE_SLOTS:-100000}
 export RUBY_GC_MALLOC_LIMIT=${RUBY_GC_MALLOC_LIMIT:-33554432}
 [ -f debug ] && export MKXPZ_SDL_DEBUG=1
 [ -f profile ] && export MKXPZ_FRAME_STATS=1 R36S_PROFILE=1
+[ -f controls.txt ] || cp r36s/controls.txt controls.txt 2>/dev/null
+[ -f controls.txt ] && export MKXPZ_CONTROLS="$PORT/controls.txt"
 
 sample() {   # every 5 s: temperature, CPU MHz, CPU % of the game, free memory, swap used
     local pid=$1 s=0 prev now hz zone
@@ -92,11 +96,8 @@ sample() {   # every 5 s: temperature, CPU MHz, CPU % of the game, free memory, 
 run_engine() {   # [<VAR=value>...]: extra environment, e.g. ALSOFT_DRIVERS=null
     env "$@" ./engine/mkxp-z >> "$LOG" 2>&1 &
     GAME=$!
-    ./engine/exitwatch "$GAME" &   # SELECT+START quits, as everywhere else in ArkOS
-    WATCH=$!
     [ -f debug ] && { sample "$GAME" & }
     wait "$GAME"
-    kill "$WATCH" 2>/dev/null
 }
 
 play() {

@@ -195,8 +195,10 @@ class ReleaseTest < Minitest::Test
     expected = {
       "ports/demo/fixes/50_fix.rb" => %w[demo],
       "ports/demo/launcher.sh" => %w[demo],
+      "ports/demo/controls.txt" => %w[demo],
       "engine/standalone/README.md" => %w[engine],
       "engine/standalone/launcher.sh" => %w[engine],
+      "engine/standalone/controls.txt" => %w[engine],
       "engine/profiles/#{PROFILE}/new_fix.rb" => %w[engine demo],
       "engine/patches/mkxp-z/0005-scene-local-reinsert.patch" => everyone,
       "engine/runtime/launch.sh" => everyone,

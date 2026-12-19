@@ -1,0 +1,322 @@
+A controls file for the gamepad, SELECT+START to quit, the gamepad in the log.
+
+MKXPZ_CONTROLS names a text file that sets what each gamepad button does
+("x = B", "r3 = SPECIAL"), so players can change the controls on the
+console, where the F1 settings menu can't open. Buttons go by the console's
+printed names; the keyboard's bindings stay as they are.
+
+SELECT+START quits, as everywhere else on ArkOS, with the same clean
+shutdown as closing the window.
+
+The gamepad's name and button mapping are logged when it is opened.
+
+diff --git a/src/eventthread.cpp b/src/eventthread.cpp
+index 0cba9bd..a0775e0 100644
+--- a/src/eventthread.cpp
++++ b/src/eventthread.cpp
+@@ -149,6 +149,23 @@ void EventThread::cursorTimer()
+ 	hideCursorTimerID = SDL_AddTimer(500, cursorTimerCallback, this);
+ }
+ 
++/* The gamepad and its mapping, logged once when the engine opens it: what
++ * each button is called is in the mapping, as SDL found or generated it. */
++static void logController(SDL_GameController *ctrl)
++{
++    if (!ctrl)
++        return;
++
++    SDL_Joystick *js = SDL_GameControllerGetJoystick(ctrl);
++    char *mapping = SDL_GameControllerMapping(ctrl);
++    const char *name = SDL_GameControllerName(ctrl);
++
++    Debug() << "Controller:" << (name ? name : "(no name)") << "-"
++            << SDL_JoystickNumButtons(js) << "buttons," << SDL_JoystickNumAxes(js) << "axes";
++    Debug() << "Controller mapping:" << (mapping ? mapping : "(none)");
++    SDL_free(mapping);
++}
++
+ void EventThread::process(RGSSThreadData &rtData)
+ {
+     SDL_Event event;
+@@ -191,6 +208,7 @@ void EventThread::process(RGSSThreadData &rtData)
+     SDL_JoystickUpdate();
+     if (SDL_NumJoysticks() > 0 && SDL_IsGameController(0)) {
+             ctrl = SDL_GameControllerOpen(0);
++            logController(ctrl);
+     }
+     
+     char buffer[128];
+@@ -426,6 +444,15 @@ void EventThread::process(RGSSThreadData &rtData)
+                 
+             case SDL_CONTROLLERBUTTONDOWN:
+                 controllerState.buttons[event.cbutton.button] = true;
++
++                /* SELECT+START quits, as everywhere else on ArkOS: the same
++                 * clean shutdown as closing the window. */
++                if (controllerState.buttons[SDL_CONTROLLER_BUTTON_BACK] &&
++                    controllerState.buttons[SDL_CONTROLLER_BUTTON_START])
++                {
++                    terminate = true;
++                    Debug() << "SELECT+START: quitting";
++                }
+                 break;
+                 
+             case SDL_CONTROLLERBUTTONUP:
+@@ -440,7 +467,12 @@ void EventThread::process(RGSSThreadData &rtData)
+                 if (event.cdevice.which > 0)
+                     break;
+                 
+-                ctrl = SDL_GameControllerOpen(0);
++                {
++                    SDL_GameController *was = ctrl;
++                    ctrl = SDL_GameControllerOpen(0);
++                    if (ctrl != was)
++                        logController(ctrl);
++                }
+                 break;
+                 
+             case SDL_CONTROLLERDEVICEREMOVED:
+diff --git a/src/input/keybindings.cpp b/src/input/keybindings.cpp
+index f4d693f..8449d80 100644
+--- a/src/input/keybindings.cpp
++++ b/src/input/keybindings.cpp
+@@ -23,8 +23,14 @@
+ 
+ #include "config.h"
+ #include "util.h"
++#include "debugwriter.h"
++
++#include <SDL_stdinc.h>
+ 
+ #include <stdio.h>
++#include <string.h>
++#include <ctype.h>
++#include <string>
+ 
+ struct KbBindingData
+ {
+@@ -306,12 +312,221 @@ static bool readBindings(BDescVec &out, const std::string &dir,
+ 	return true;
+ }
+ 
++/* Controls file: MKXPZ_CONTROLS names a text file that sets what each
++ * gamepad button does, one button per line:
++ *
++ *     x = B          # X opens the menu
++ *     r3 = Z         # R3 searches the bag (Essentials' SPECIAL)
++ *     select =       # SELECT does nothing
++ *
++ * Buttons are the console's printed names, Nintendo layout (a right, b bottom,
++ * x top, y left), then l1 r1 l2 r2 l3 r3 select start up down left right.
++ * Game buttons are RGSS's (A B C X Y Z L R UP DOWN LEFT RIGHT SHIFT CTRL ALT
++ * F5-F9) or Essentials' names for them (USE = C, BACK = B, ACTION = A,
++ * JUMPUP = X, JUMPDOWN = Y, SPECIAL = Z, AUX1 = L, AUX2 = R); several are
++ * separated by spaces or commas. The file replaces every gamepad button
++ * binding; the keyboard's and the left stick's stay. */
++struct ControlsButton
++{
++	const char *name;
++	SourceDesc src;
++};
++
++static SourceDesc ctrlButton(SDL_GameControllerButton b)
++{
++	SourceDesc src;
++	src.type = CButton;
++	src.d.cb = b;
++	return src;
++}
++
++static SourceDesc ctrlTrigger(SDL_GameControllerAxis axis)
++{
++	SourceDesc src;
++	src.type = CAxis;
++	src.d.ca.axis = axis;
++	src.d.ca.dir = Positive;
++	return src;
++}
++
++static bool controlsButton(const std::string &name, SourceDesc &out)
++{
++	/* SDL names the face buttons by the Xbox layout and, on these handhelds,
++	 * x/y after the kernel's BTN_X (top) and BTN_Y (left). */
++	const ControlsButton buttons[] =
++	{
++		{ "a",      ctrlButton(SDL_CONTROLLER_BUTTON_B) },
++		{ "b",      ctrlButton(SDL_CONTROLLER_BUTTON_A) },
++		{ "x",      ctrlButton(SDL_CONTROLLER_BUTTON_X) },
++		{ "y",      ctrlButton(SDL_CONTROLLER_BUTTON_Y) },
++		{ "l1",     ctrlButton(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) },
++		{ "r1",     ctrlButton(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) },
++		{ "l2",     ctrlTrigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) },
++		{ "r2",     ctrlTrigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) },
++		{ "l3",     ctrlButton(SDL_CONTROLLER_BUTTON_LEFTSTICK) },
++		{ "r3",     ctrlButton(SDL_CONTROLLER_BUTTON_RIGHTSTICK) },
++		{ "select", ctrlButton(SDL_CONTROLLER_BUTTON_BACK) },
++		{ "start",  ctrlButton(SDL_CONTROLLER_BUTTON_START) },
++		{ "up",     ctrlButton(SDL_CONTROLLER_BUTTON_DPAD_UP) },
++		{ "down",   ctrlButton(SDL_CONTROLLER_BUTTON_DPAD_DOWN) },
++		{ "left",   ctrlButton(SDL_CONTROLLER_BUTTON_DPAD_LEFT) },
++		{ "right",  ctrlButton(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) },
++	};
++
++	for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i)
++		if (name == buttons[i].name)
++		{
++			out = buttons[i].src;
++			return true;
++		}
++
++	return false;
++}
++
++static bool controlsTarget(const std::string &name, Input::ButtonCode &out)
++{
++	const struct { const char *name; Input::ButtonCode code; } targets[] =
++	{
++		{ "A", Input::A }, { "B", Input::B }, { "C", Input::C },
++		{ "X", Input::X }, { "Y", Input::Y }, { "Z", Input::Z },
++		{ "L", Input::L }, { "R", Input::R },
++		{ "UP", Input::Up }, { "DOWN", Input::Down },
++		{ "LEFT", Input::Left }, { "RIGHT", Input::Right },
++		{ "SHIFT", Input::Shift }, { "CTRL", Input::Ctrl }, { "ALT", Input::Alt },
++		{ "F5", Input::F5 }, { "F6", Input::F6 }, { "F7", Input::F7 },
++		{ "F8", Input::F8 }, { "F9", Input::F9 },
++		/* Pokémon Essentials' names */
++		{ "USE", Input::C }, { "BACK", Input::B }, { "ACTION", Input::A },
++		{ "JUMPUP", Input::X }, { "JUMPDOWN", Input::Y }, { "SPECIAL", Input::Z },
++		{ "AUX1", Input::L }, { "AUX2", Input::R },
++	};
++
++	for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); ++i)
++		if (name == targets[i].name)
++		{
++			out = targets[i].code;
++			return true;
++		}
++
++	return false;
++}
++
++static std::string trimmed(const std::string &s)
++{
++	size_t b = s.find_first_not_of(" \t\r\n");
++	if (b == std::string::npos)
++		return std::string();
++
++	return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
++}
++
++static bool isControllerButtonBinding(const BindingDesc &desc)
++{
++	if (desc.src.type == CButton)
++		return true;
++
++	return desc.src.type == CAxis &&
++	       (desc.src.d.ca.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ||
++	        desc.src.d.ca.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
++}
++
++/* Replaces the gamepad button bindings in 'd' with the file's. A file that
++ * can't be read, or binds nothing, leaves them as they are. */
++static void applyControlsFile(BDescVec &d, const char *path)
++{
++	FILE *f = fopen(path, "r");
++	if (!f)
++	{
++		Debug() << "Controls:" << path << "can't be read, keeping the default buttons";
++		return;
++	}
++
++	BDescVec file;
++	std::string summary;
++	size_t buttonLines = 0;
++	char raw[512];
++
++	for (int lineNo = 1; fgets(raw, sizeof(raw), f); ++lineNo)
++	{
++		std::string line(raw);
++		if (lineNo == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0)
++			line.erase(0, 3);   /* a byte order mark, from some Windows editors */
++		size_t hash = line.find('#');
++		if (hash != std::string::npos)
++			line.erase(hash);
++		if (trimmed(line).empty())
++			continue;
++
++		size_t eq = line.find('=');
++		std::string button = trimmed(line.substr(0, eq));
++		for (size_t i = 0; i < button.size(); ++i)
++			button[i] = tolower((unsigned char) button[i]);
++
++		SourceDesc src;
++		if (eq == std::string::npos || !controlsButton(button, src))
++		{
++			Debug() << "Controls: line" << lineNo << "ignored, expected <button> = <game buttons>:" << trimmed(line);
++			continue;
++		}
++		++buttonLines;
++
++		std::string targets = line.substr(eq + 1);
++		for (size_t i = 0; i < targets.size(); ++i)
++			targets[i] = (targets[i] == ',') ? ' ' : toupper((unsigned char) targets[i]);
++
++		size_t pos = 0;
++		std::string bound;
++		while ((pos = targets.find_first_not_of(" \t\r\n", pos)) != std::string::npos)
++		{
++			size_t end = targets.find_first_of(" \t\r\n", pos);
++			std::string name = targets.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
++			pos = end;
++
++			Input::ButtonCode code;
++			if (!controlsTarget(name, code))
++			{
++				Debug() << "Controls: line" << lineNo << "- unknown game button" << name;
++				continue;
++			}
++
++			BindingDesc desc;
++			desc.src = src;
++			desc.target = code;
++			file.push_back(desc);
++			bound += (bound.empty() ? "" : "+") + name;
++		}
++
++		summary += " " + button + "=" + (bound.empty() ? "-" : bound);
++	}
++	fclose(f);
++
++	if (buttonLines == 0)
++	{
++		Debug() << "Controls:" << path << "binds no button, keeping the default buttons";
++		return;
++	}
++
++	BDescVec kept;
++	for (size_t i = 0; i < d.size(); ++i)
++		if (!isControllerButtonBinding(d[i]))
++			kept.push_back(d[i]);
++
++	kept.insert(kept.end(), file.begin(), file.end());
++	d.swap(kept);
++
++	Debug() << "Controls from" << path << ":" << summary.substr(1);
++}
++
+ BDescVec loadBindings(const Config &conf)
+ {
+ 	BDescVec d;
+ 
+-	if (readBindings(d, conf.customDataPath, conf.rgssVersion))
+-		return d;
++	if (!readBindings(d, conf.customDataPath, conf.rgssVersion))
++		d = genDefaultBindings(conf);
++
++	const char *controls = SDL_getenv("MKXPZ_CONTROLS");
++	if (controls && *controls)
++		applyControlsFile(d, controls);
+ 
+-	return genDefaultBindings(conf);
++	return d;
+ }

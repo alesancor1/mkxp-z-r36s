@@ -17,7 +17,7 @@ PORTS := $(patsubst ports/%/port.env,%,$(wildcard ports/*/port.env))
 ENGINE := .work/engine/out/BUILDINFO.txt
 ENGINE_INPUTS := $(shell find engine/build/Dockerfile engine/build/lib.sh engine/build/fetch.sh \
 	engine/build/deps.sh engine/build/engine.sh engine/sources.lock \
-	engine/patches engine/runtime/exitwatch.c LICENSE NOTICE.md -type f)
+	engine/patches LICENSE NOTICE.md -type f)
 
 IN_DOCKER = docker run --rm $$(test -t 0 && test -t 1 && echo -it) --user "$$(id -u):$$(id -g)" \
 	-e HOME=/tmp -v "$(CURDIR):/work" -w /work $(BUILD_IMAGE)

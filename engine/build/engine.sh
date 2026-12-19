@@ -84,10 +84,6 @@ ship_needed() {
 }
 ship_needed "$ENGINE_OUT/mkxp-z"
 
-# SELECT+START quits to the frontend (see engine/runtime/exitwatch.c).
-"$TRIPLET-gcc" -O2 $CPU_FLAGS -Wall -Wextra -o "$ENGINE_OUT/exitwatch" "$ROOT/engine/runtime/exitwatch.c"
-"$TRIPLET-strip" "$ENGINE_OUT/exitwatch"
-
 # Licence texts of every component in the package (see NOTICE.md).
 copy_licences() {   # <name> <dir> [extra files in dir...]
     local name="$1" dir="$2" f found=0; shift 2
