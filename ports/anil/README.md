@@ -58,6 +58,9 @@ start the game again: `x = BACK`, for example, opens the menu with X.
 
 ## Known issues
 
+- If text looks wrong, an empty file named `no-text-batching` in
+  `ports/anil/` draws it as before, with slower menus. Please report it, with
+  `ports/anil/logs/`.
 - Toggling turbo slows the game for about 4 seconds: the game reloads the turbo
   icon from disk on every frame while it is shown.
 

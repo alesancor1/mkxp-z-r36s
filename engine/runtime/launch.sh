@@ -11,9 +11,10 @@
 # controls.txt in the port folder sets what each button does: the first start
 # copies the port's defaults there from r36s/, and updates leave it alone.
 # Optional empty files there:
-#   debug     verbose SDL log + CPU/temperature/memory samples in logs/
-#   profile   per-second frame timings in logs/
-#   no-zram   no compressed swap
+#   debug             verbose SDL log + CPU/temperature/memory samples in logs/
+#   profile           per-second frame timings in logs/
+#   no-zram           no compressed swap
+#   no-text-batching  text drawn one call at a time, as before (slower menus)
 
 PORT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PORT" || exit 1
@@ -77,6 +78,7 @@ export RUBY_GC_MALLOC_LIMIT=${RUBY_GC_MALLOC_LIMIT:-33554432}
 [ -f profile ] && export MKXPZ_FRAME_STATS=1 R36S_PROFILE=1
 [ -f controls.txt ] || cp r36s/controls.txt controls.txt 2>/dev/null
 [ -f controls.txt ] && export MKXPZ_CONTROLS="$PORT/controls.txt"
+[ -f no-text-batching ] && export MKXPZ_TEXT_BATCH=0
 
 sample() {   # every 5 s: temperature, CPU MHz, CPU % of the game, free memory, swap used
     local pid=$1 s=0 prev now hz zone

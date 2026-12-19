@@ -1,11 +1,12 @@
 MKXPZ_FRAME_STATS=1 logs a per-second breakdown of frame time.
 
-  frame stats: 31.0 fps | logic 21.3 ms | compose 7.9 ms | present 3.1 ms | 402 draws
+  frame stats: 31.0 fps | worst 48.2 ms | logic 21.3 ms | compose 7.9 ms | present 3.1 ms | 402 draws
 
-logic is time spent outside Graphics.update (game scripts, Ruby GC), compose
-the CPU side of drawing the scene, present the buffer swap (GPU completion,
-vsync), draws the number of scene elements drawn per frame. Costs nothing
-when the variable is unset.
+worst is the longest frame in that second (a freeze shows there, not in the
+averages), logic time spent outside Graphics.update (game scripts, Ruby GC),
+compose the CPU side of drawing the scene, present the buffer swap (GPU
+completion, vsync), draws the number of scene elements drawn per frame.
+Costs nothing when the variable is unset.
 
 diff --git a/src/display/gl/scene.cpp b/src/display/gl/scene.cpp
 index 551d882..a45d6c6 100644
@@ -46,7 +47,7 @@ index 0353e6a..e4a7966 100644
  	void insert(SceneElement &element);
  	void insertAfter(SceneElement &element, SceneElement &after);
 diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
-index 7ca41c4..615d7f3 100644
+index 7ca41c4..655fe9e 100644
 --- a/src/display/graphics.cpp
 +++ b/src/display/graphics.cpp
 @@ -64,6 +64,7 @@
@@ -57,11 +58,12 @@ index 7ca41c4..615d7f3 100644
  
  
  #define DEF_SCREEN_W (rgssVer == 1 ? 640 : 544)
-@@ -775,6 +776,80 @@ private:
+@@ -775,6 +776,84 @@ private:
      }
  };
  
 +/* MKXPZ_FRAME_STATS=1 logs once per second where the frame time went:
++ *   worst   - the longest frame: a menu freezing shows here, not in the averages
 + *   logic   - between Graphics.update calls: game scripts, Ruby GC
 + *   compose - drawing the scene: the CPU side of the GL calls
 + *   present - buffer swap and frame limiter: GPU completion, vsync wait
@@ -70,14 +72,14 @@ index 7ca41c4..615d7f3 100644
 +    bool enabled, inUpdate;
 +    double msPerTick;
 +    uint64_t windowStart, lastReturn, updateStart, presentNow;
-+    uint64_t logic, compose, present;
++    uint64_t logic, compose, present, worst;
 +    unsigned int frames, draws;
 +
 +    FrameStats()
 +    : enabled(SDL_getenv("MKXPZ_FRAME_STATS") != 0), inUpdate(false),
 +      msPerTick(1000.0 / SDL_GetPerformanceFrequency()),
 +      windowStart(0), lastReturn(0), updateStart(0), presentNow(0),
-+      logic(0), compose(0), present(0), frames(0), draws(0) {}
++      logic(0), compose(0), present(0), worst(0), frames(0), draws(0) {}
 +
 +    void beginUpdate() {
 +        updateStart = SDL_GetPerformanceCounter();
@@ -99,6 +101,9 @@ index 7ca41c4..615d7f3 100644
 +        uint64_t total = now - updateStart;
 +        compose += total > presentNow ? total - presentNow : 0;
 +        present += presentNow;
++        uint64_t frame = lastReturn ? now - lastReturn : total;
++        if (frame > worst)
++            worst = frame;
 +        draws += Scene::drawCount;
 +        Scene::drawCount = 0;
 +        ++frames;
@@ -111,14 +116,14 @@ index 7ca41c4..615d7f3 100644
 +
 +        char line[192];
 +        snprintf(line, sizeof(line),
-+                 "frame stats: %.1f fps | logic %.1f ms | compose %.1f ms | present %.1f ms | %u draws",
-+                 frames * 1000.0 / windowMs, logic * msPerTick / frames,
++                 "frame stats: %.1f fps | worst %.1f ms | logic %.1f ms | compose %.1f ms | present %.1f ms | %u draws",
++                 frames * 1000.0 / windowMs, worst * msPerTick, logic * msPerTick / frames,
 +                 compose * msPerTick / frames, present * msPerTick / frames,
 +                 draws / frames);
 +        Debug() << line;
 +
 +        windowStart = now;
-+        logic = compose = present = 0;
++        logic = compose = present = worst = 0;
 +        frames = draws = 0;
 +    }
 +};
@@ -138,7 +143,7 @@ index 7ca41c4..615d7f3 100644
  struct GraphicsPrivate {
      /* Screen resolution, ie. the resolution at which
       * RGSS renders at (settable with Graphics.resize_screen).
-@@ -835,6 +910,8 @@ struct GraphicsPrivate {
+@@ -835,6 +914,8 @@ struct GraphicsPrivate {
      /* Global list of all live Disposables
       * (disposed on reset) */
      IntruList<Disposable> dispList;
@@ -147,7 +152,7 @@ index 7ca41c4..615d7f3 100644
      
      GraphicsPrivate(RGSSThreadData *rtData)
      : scResLores(DEF_SCREEN_W, DEF_SCREEN_H),
-@@ -1002,8 +1079,11 @@ struct GraphicsPrivate {
+@@ -1002,8 +1083,11 @@ struct GraphicsPrivate {
      }
      
      void swapGLBuffer() {
@@ -159,7 +164,7 @@ index 7ca41c4..615d7f3 100644
          
          ++frameCount;
          
-@@ -1186,6 +1266,7 @@ double Graphics::lastUpdate() {
+@@ -1186,6 +1270,7 @@ double Graphics::lastUpdate() {
  }
  
  void Graphics::update(bool checkForShutdown) {

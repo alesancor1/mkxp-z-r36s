@@ -1,0 +1,543 @@
+Draw text into a layer in memory, and blend the layer into the bitmap.
+
+Each Bitmap#draw_text was a GPU round trip: copy what is under the text,
+upload the text, blend the two. Games draw text many times over (Pokémon
+Essentials draws a shadow as three more copies, an outline as eight, and
+message windows one character at a time), and tile-based mobile GPUs such
+as the R36S's Mali handle round trips badly.
+
+draw_text now blends its text into a layer in memory, with the blt shader's
+formula, and the layer is blended into the bitmap in one go: before anything
+else reads or changes that bitmap, and before each frame is drawn. Visible
+pixels are the same to within rounding; only the colour kept under fully
+transparent ones can differ. Text squeezed into a narrower rect is still
+drawn straight into the bitmap; MKXPZ_TEXT_BATCH=0 draws all text that way
+again. MKXPZ_FRAME_STATS=1 adds the text drawn per second, and the GPU
+blends it took, to the frame stats.
+
+diff --git a/src/display/bitmap.cpp b/src/display/bitmap.cpp
+index 8dc9e90..2fc4b58 100644
+--- a/src/display/bitmap.cpp
++++ b/src/display/bitmap.cpp
+@@ -57,6 +57,71 @@
+ 
+ extern "C" {
+ #include "libnsgif/libnsgif.h"
++
++#include <vector>
++
++/* Text batching (Bitmap::flushText): the bitmaps with a text layer, and the
++ * memory their layers take. Past TEXT_PENDING_MAX they are all flushed. */
++static std::vector<const Bitmap *> textPending;
++static size_t textPendingBytes = 0;
++static const size_t TEXT_PENDING_MAX = 32 << 20;
++static unsigned int textDrawCount = 0, textBlendCount = 0;
++
++static bool textBatching()
++{
++    static int enabled = -1;
++
++    if (enabled < 0)
++    {
++        const char *env = SDL_getenv("MKXPZ_TEXT_BATCH");
++        enabled = !(env && strcmp(env, "0") == 0);
++        Debug() << "Text batching:" << (enabled ? "on" : "off (MKXPZ_TEXT_BATCH=0)");
++    }
++
++    return enabled;
++}
++
++/* Blends 'srcRect' of 'src' onto 'dst' at (dx, dy) the way shader/blt.frag
++ * blends a source onto a bitmap, so text blended into a layer, and the layer
++ * onto the bitmap, gives what blending each text onto the bitmap gives.
++ * Both surfaces are ABGR8888, not premultiplied. */
++static void blendTextOnto(SDL_Surface *dst, int dx, int dy,
++                          const SDL_Surface *src, const IntRect &srcRect)
++{
++    for (int y = 0; y < srcRect.h; ++y)
++    {
++        const uint32_t *s = (const uint32_t *) ((const uint8_t *) src->pixels +
++                            (size_t) (srcRect.y + y) * src->pitch) + srcRect.x;
++        uint32_t *d = (uint32_t *) ((uint8_t *) dst->pixels + (size_t) (dy + y) * dst->pitch) + dx;
++
++        for (int x = 0; x < srcRect.w; ++x)
++        {
++            const uint32_t sp = s[x], dp = d[x];
++            const uint32_t sa = sp >> 24, da = dp >> 24;
++
++            if (sa == 255 || da == 0)
++            {
++                d[x] = sp;   /* the source alone */
++                continue;
++            }
++            if (sa == 0)
++                continue;    /* the destination alone */
++
++            const float co1 = sa / 255.0f;
++            const float co2 = da / 255.0f * (1.0f - co1);
++            const float ra = co1 + co2;
++            const float k1 = co1 / ra, k2 = co2 / ra;
++
++            const uint32_t r = (uint32_t) ((sp & 0xFF) * k1 + (dp & 0xFF) * k2 + 0.5f);
++            const uint32_t g = (uint32_t) (((sp >> 8) & 0xFF) * k1 + ((dp >> 8) & 0xFF) * k2 + 0.5f);
++            const uint32_t b = (uint32_t) (((sp >> 16) & 0xFF) * k1 + ((dp >> 16) & 0xFF) * k2 + 0.5f);
++            const uint32_t a = std::min<uint32_t>((uint32_t) (ra * 255.0f + 0.5f), 255);
++
++            d[x] = std::min<uint32_t>(r, 255) | (std::min<uint32_t>(g, 255) << 8) |
++                   (std::min<uint32_t>(b, 255) << 16) | (a << 24);
++        }
++    }
++}
+ }
+ 
+ #define GUARD_MEGA \
+@@ -257,6 +322,11 @@ struct BitmapPrivate
+     
+     // Child bitmaps are created by Planes, Sprites, and Windows for mega surfaces
+     ChildPrivate *pChild;
++
++    /* Text not blended into the bitmap yet (Bitmap::flushText), and the
++     * part of the bitmap it covers. */
++    SDL_Surface *textLayer;
++    IntRect textRect;
+     
+     BitmapPrivate(Bitmap *self)
+     : self(self),
+@@ -282,6 +352,8 @@ struct BitmapPrivate
+         
+         prepareCon = shState->prepareDraw.connect(&BitmapPrivate::prepare, this);
+         
++        textLayer = 0;
++        
+         font = &shState->defaultFont();
+         pixman_region_init(&tainted);
+     }
+@@ -289,6 +361,8 @@ struct BitmapPrivate
+     ~BitmapPrivate()
+     {
+         prepareCon.disconnect();
++        if (textLayer)
++            SDL_FreeSurface(textLayer);
+         SDL_FreeFormat(format);
+         if (pixmanUseRegion32)
+             pixman_region32_fini(&tainted32);
+@@ -827,6 +901,7 @@ Bitmap::Bitmap(void *pixeldata, int width, int height)
+ Bitmap::Bitmap(const Bitmap &other, int frame)
+ {
+     other.guardDisposed();
++    other.flushText();
+     if (frame > -2) other.ensureAnimated();
+     
+     if (other.hasHires()) {
+@@ -1736,6 +1811,10 @@ void Bitmap::stretchBlt(IntRect destRect,
+ {
+     guardDisposed();
+ 
++    flushText();
++    if (&source != this)
++        source.flushText();
++
+     if (source.isDisposed())
+         return;
+ 
+@@ -2136,6 +2215,8 @@ void Bitmap::fillRect(const IntRect &rect, const Vec4 &color)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -2174,6 +2255,8 @@ void Bitmap::gradientFillRect(const IntRect &rect,
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (rect.w <= 0 || rect.h <= 0 || rect.x >= width() || rect.y >= height() ||
+@@ -2284,6 +2367,8 @@ void Bitmap::clearRect(const IntRect &rect)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -2307,6 +2392,8 @@ void Bitmap::blur()
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -2445,6 +2532,8 @@ void Bitmap::radialBlur(int angle, int divisions)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_MEGA;
+     GUARD_ANIMATED;
+     
+@@ -2548,6 +2637,8 @@ void Bitmap::clear()
+     
+     GUARD_ANIMATED;
+     
++    dropText();
++    
+     if (hasHires()) {
+         p->selfHires->clear();
+     }
+@@ -2575,6 +2666,8 @@ void Bitmap::clear()
+ 
+ void Bitmap::createSurface() const
+ {
++    flushText();
++    
+     if (p->surface)
+         return;
+     p->allocSurface();
+@@ -2592,6 +2685,8 @@ Color Bitmap::getPixel(int x, int y) const
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -2663,6 +2758,8 @@ void Bitmap::setPixel(int x, int y, const Color &color)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -2726,6 +2823,8 @@ bool Bitmap::getRaw(void *output, int output_size)
+     
+     guardDisposed();
+     
++    flushText();
++    
+     if (hasHires()) {
+         Debug() << "GAME BUG: Game is calling getRaw on low-res Bitmap; you may want to patch the game to improve graphics quality.";
+     }
+@@ -2745,6 +2844,8 @@ void Bitmap::replaceRaw(void *pixel_data, int size)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     if (hasHires()) {
+         Debug() << "GAME BUG: Game is calling replaceRaw on low-res Bitmap; you may want to patch the game to improve graphics quality.";
+     }
+@@ -2776,6 +2877,8 @@ void Bitmap::saveToFile(const char *filename)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     if (hasHires()) {
+         Debug() << "GAME BUG: Game is calling saveToFile on low-res Bitmap; you may want to patch the game to improve graphics quality.";
+     }
+@@ -2836,6 +2939,8 @@ void Bitmap::hueChange(int hue)
+ {
+     guardDisposed();
+     
++    flushText();
++    
+     GUARD_ANIMATED;
+     
+     if (hasHires()) {
+@@ -3396,11 +3501,117 @@ void Bitmap::drawText(const IntRect &rect, const char *str, int align)
+     
+     IntRect sourceRect(scaledOutlineSize, scaledOutlineSize, destRect.w / squeeze, destRect.h);
+     
+-    Bitmap txtBitmap(txtSurf, nullptr, true);
+     bool smooth = squeeze != 1.0f;
++    
++    ++textDrawCount;
++    if (!smooth && batchText(txtSurf, sourceRect, destRect))
++    {
++        SDL_FreeSurface(txtSurf);
++        return;
++    }
++    ++textBlendCount;
++    
++    Bitmap txtBitmap(txtSurf, nullptr, true);
+     stretchBlt(destRect, txtBitmap, sourceRect, 255, smooth);
+ }
+ 
++/* Blends drawText's text into the layer, clipped as the GPU would clip it.
++ * False when it must be blended into the bitmap now instead. */
++bool Bitmap::batchText(SDL_Surface *txt, IntRect src, IntRect dst)
++{
++    if (!textBatching() || p->megaSurface || p->animation.enabled)
++        return false;
++    
++    /* Anything but a plain copy (a negative size mirrors) is left to stretchBlt */
++    if (src.x < 0 || src.y < 0 || src.w <= 0 || src.h <= 0 || src.w != dst.w || src.h != dst.h)
++        return false;
++    
++    if (dst.x < 0)
++    {
++        src.x -= dst.x;
++        src.w += dst.x;
++        dst.x = 0;
++    }
++    if (dst.y < 0)
++    {
++        src.y -= dst.y;
++        src.h += dst.y;
++        dst.y = 0;
++    }
++    const int w = std::min({src.w, width() - dst.x, txt->w - src.x});
++    const int h = std::min({src.h, height() - dst.y, txt->h - src.y});
++    
++    if (w <= 0 || h <= 0)
++        return true;   /* nothing to draw */
++    
++    if (!p->textLayer)
++    {
++        const size_t bytes = (size_t) width() * height() * 4;
++        if (textPendingBytes + bytes > TEXT_PENDING_MAX)
++            flushAllText();
++        
++        p->textLayer = SDL_CreateRGBSurfaceWithFormat(0, width(), height(), 32, SDL_PIXELFORMAT_ABGR8888);
++        if (!p->textLayer)
++            return false;
++        
++        textPending.push_back(this);
++        textPendingBytes += (size_t) p->textLayer->pitch * p->textLayer->h;
++        p->textRect = IntRect(dst.x, dst.y, w, h);
++    }
++    else
++    {
++        const IntRect &r = p->textRect;
++        const int x1 = std::min(r.x, dst.x), y1 = std::min(r.y, dst.y);
++        const int x2 = std::max(r.x + r.w, dst.x + w), y2 = std::max(r.y + r.h, dst.y + h);
++        p->textRect = IntRect(x1, y1, x2 - x1, y2 - y1);
++    }
++    
++    blendTextOnto(p->textLayer, dst.x, dst.y, txt, IntRect(src.x, src.y, w, h));
++    return true;
++}
++
++void Bitmap::flushText() const
++{
++    if (isDisposed() || !p->textLayer)
++        return;
++    
++    SDL_Surface *layer = p->textLayer;
++    const IntRect rect = p->textRect;
++    
++    p->textLayer = 0;
++    textPending.erase(std::find(textPending.begin(), textPending.end(), this));
++    textPendingBytes -= (size_t) layer->pitch * layer->h;
++    ++textBlendCount;
++    
++    /* Takes the layer over, as drawText's own text bitmap does */
++    Bitmap layerBitmap(layer, nullptr, true);
++    const_cast<Bitmap *>(this)->stretchBlt(rect, layerBitmap, rect, 255, false);
++}
++
++void Bitmap::dropText()
++{
++    if (!p->textLayer)
++        return;
++    
++    textPendingBytes -= (size_t) p->textLayer->pitch * p->textLayer->h;
++    SDL_FreeSurface(p->textLayer);
++    p->textLayer = 0;
++    textPending.erase(std::find(textPending.begin(), textPending.end(), this));
++}
++
++void Bitmap::flushAllText()
++{
++    while (!textPending.empty())
++        textPending.back()->flushText();
++}
++
++void Bitmap::takeTextStats(unsigned int &draws, unsigned int &blends)
++{
++    draws = textDrawCount;
++    blends = textBlendCount;
++    textDrawCount = textBlendCount = 0;
++}
++
+ /* http://www.lemoda.net/c/utf8-to-ucs2/index.html */
+ static uint16_t utf8_to_ucs2(const char *_input,
+                              const char **end_ptr)
+@@ -3513,11 +3724,15 @@ void Bitmap::setInitFont(Font *value)
+ 
+ TEXFBO &Bitmap::getGLTypes() const
+ {
++    flushText();
++    
+     return p->getGLTypes();
+ }
+ 
+ SDL_Surface *Bitmap::surface() const
+ {
++    flushText();
++    
+     if (hasHires()) {
+         Debug() << "BUG: Called surface() on low-res Bitmap; graphics quality will be degraded.";
+     }
+@@ -3527,6 +3742,8 @@ SDL_Surface *Bitmap::surface() const
+ 
+ SDL_Surface *Bitmap::megaSurface() const
+ {
++    flushText();
++    
+     if (hasHires()) {
+         Debug() << "BUG: Called megaSurface() on low-res Bitmap; graphics quality will be degraded.";
+     }
+@@ -3660,6 +3877,9 @@ int Bitmap::addFrame(Bitmap &source, int position)
+     guardDisposed();
+     source.guardDisposed();
+     
++    flushText();
++    source.flushText();
++    
+     GUARD_MEGA;
+     
+     if (hasHires()) {
+@@ -3866,6 +4086,7 @@ void Bitmap::kglInvert()
+ {
+     guardDisposed();
+     GUARD_ANIMATED;
++    flushText();
+ 
+     if (hasHires()) {
+         p->selfHires->kglInvert();
+@@ -3911,6 +4132,7 @@ void Bitmap::kglCompressAlpha()
+ {
+     guardDisposed();
+     GUARD_ANIMATED;
++    flushText();
+ 
+     if (hasHires()) {
+         p->selfHires->kglInvert();
+@@ -3958,6 +4180,7 @@ int Bitmap::kglShadowShaderH(int x1, int x2, int y, bool soft)
+ {
+     guardDisposed();
+     GUARD_ANIMATED;
++    flushText();
+ 
+     if (hasHires()) {
+         return p->selfHires->kglShadowShaderH(x1 * p->selfHires->width() / width(), x2 * p->selfHires->width() / width(), y * p->selfHires->height() / height(), soft);
+@@ -4076,6 +4299,7 @@ int Bitmap::kglShadowShaderV(int y1, int y2, int x, bool wall, bool soft)
+ {
+     guardDisposed();
+     GUARD_ANIMATED;
++    flushText();
+ 
+     if (hasHires()) {
+         return p->selfHires->kglShadowShaderV(y1 * p->selfHires->height() / height(), y2 * p->selfHires->height() / height(), x * p->selfHires->width() / width(), wall, soft);
+@@ -4193,6 +4417,14 @@ int Bitmap::kglShadowShaderV(int y1, int y2, int x, bool wall, bool soft)
+ void Bitmap::bindTex(ShaderBase &shader, bool substituteLoresSize)
+ {
+     // Hires mode is handled by p->bindTexture.
++    
++    if (p->textLayer)
++    {
++        static bool reported = false;
++        if (!reported)
++            Debug() << "BUG: a bitmap drawn with text not flushed; it shows a frame late";
++        reported = true;
++    }
+ 
+     p->bindTexture(shader, substituteLoresSize);
+ }
+@@ -4223,6 +4455,8 @@ void Bitmap::assumeRubyGC()
+ 
+ void Bitmap::releaseResources()
+ {
++    dropText();
++    
+     if (p->selfHires && !p->assumingRubyGC) {
+         delete p->selfHires;
+     }
+diff --git a/src/display/bitmap.h b/src/display/bitmap.h
+index 4599ffb..db192ec 100644
+--- a/src/display/bitmap.h
++++ b/src/display/bitmap.h
+@@ -244,6 +244,16 @@ public:
+ 	/* Adds 'rect' to tainted area */
+ 	void taintArea(const IntRect &rect);
+ 
++	/* drawText blends its text into a layer in memory, and the layer into the
++	 * bitmap in one go: before anything else reads or changes the bitmap
++	 * (flushText) and before each frame is drawn (flushAllText). Drawing text
++	 * one call at a time is a GPU round trip each, which tile-based mobile
++	 * GPUs make slow. MKXPZ_TEXT_BATCH=0 draws it one call at a time. */
++	void flushText() const;
++	static void flushAllText();
++	/* Since the last call: text drawn, and the GPU blends it took */
++	static void takeTextStats(unsigned int &draws, unsigned int &blends);
++
+ 	sigslot::signal<> modified;
+ 
+ 	static int maxSize();
+@@ -258,6 +268,8 @@ private:
+ 	BitmapPrivate *p;
+ 
+ 	void loresDisposal();
++	bool batchText(SDL_Surface *txt, IntRect src, IntRect dst);
++	void dropText();
+ };
+ 
+ #endif // BITMAP_H
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index 655fe9e..d8df9c9 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -509,6 +509,9 @@ public:
+         const int w = geometry.rect.w;
+         const int h = geometry.rect.h;
+         
++        /* Text drawn since the last frame lands before anything is drawn */
++        Bitmap::flushAllText();
++        
+         shState->prepareDraw();
+         
+         pp.startRender();
+@@ -781,7 +784,8 @@ private:
+  *   logic   - between Graphics.update calls: game scripts, Ruby GC
+  *   compose - drawing the scene: the CPU side of the GL calls
+  *   present - buffer swap and frame limiter: GPU completion, vsync wait
+- *   draws   - scene elements drawn per frame */
++ *   draws   - scene elements drawn per frame
++ *   text    - draw_text calls in the second, and the GPU blends they took */
+ struct FrameStats {
+     bool enabled, inUpdate;
+     double msPerTick;
+@@ -828,12 +832,16 @@ struct FrameStats {
+         if (windowMs < 1000)
+             return;
+ 
+-        char line[192];
++        unsigned int textDraws, textBlends;
++        Bitmap::takeTextStats(textDraws, textBlends);
++
++        char line[256];
+         snprintf(line, sizeof(line),
+-                 "frame stats: %.1f fps | worst %.1f ms | logic %.1f ms | compose %.1f ms | present %.1f ms | %u draws",
++                 "frame stats: %.1f fps | worst %.1f ms | logic %.1f ms | compose %.1f ms | present %.1f ms"
++                 " | %u draws | text %u in %u blends",
+                  frames * 1000.0 / windowMs, worst * msPerTick, logic * msPerTick / frames,
+                  compose * msPerTick / frames, present * msPerTick / frames,
+-                 draws / frames);
++                 draws / frames, textDraws, textBlends);
+         Debug() << line;
+ 
+         windowStart = now;
