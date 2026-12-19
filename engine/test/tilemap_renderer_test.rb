@@ -59,6 +59,12 @@ class TilemapRendererFixTest < Minitest::Test
     assert_match(/tilemap fix applied/, LOG)
   end
 
+  # The stand-in's methods aren't Essentials v21.1's
+  def test_scrolling_fix_skipped_for_another_renderer
+    assert_match(/tilemap scrolling fix skipped: update, check_if_screen_moved, refresh_tile_coordinates, /, LOG)
+    refute_includes TilemapRenderer.ancestors, R36S::TilemapRendererScroll
+  end
+
   def test_pixel_scrolling_keeps_tile_z
     refute @renderer.frame(pixel_offset_y: 8)
   end
