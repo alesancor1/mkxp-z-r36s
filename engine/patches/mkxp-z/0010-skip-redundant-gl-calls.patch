@@ -1,0 +1,419 @@
+Skip GL calls that would change nothing.
+
+Each sprite drawn set about a dozen uniforms, bound its texture, and set
+its texture's filtering before and after the draw, even when they already
+had those values: a program keeps its uniforms while others are bound, and
+a texture unit keeps its texture. Mobile GPU drivers such as the R36S's
+Mali charge for every call, and a Pokémon Essentials map draws some 400
+sprites a frame, nearly all with the same tone and tileset.
+
+Sprite uniforms, the texture bound to unit 0 and each texture's filtering
+are now remembered and sent only when they change. A uniform sent while
+another program is bound makes every program's uniforms unknown again, and
+a deleted texture's filtering is forgotten. MKXPZ_GL_CACHE=0 makes every
+call, as before. MKXPZ_FRAME_STATS=1 adds the calls skipped per frame to
+the frame stats.
+
+diff --git a/src/display/gl/gl-meta.cpp b/src/display/gl/gl-meta.cpp
+index 22f4fa5..4dc355c 100644
+--- a/src/display/gl/gl-meta.cpp
++++ b/src/display/gl/gl-meta.cpp
+@@ -26,12 +26,42 @@
+ #include "quad.h"
+ #include "config.h"
+ #include "etc.h"
++#include "debugwriter.h"
++
++#include <SDL_stdinc.h>
+ 
+ namespace FBO
+ {
+ 	ID boundFramebufferID;
+ }
+ 
++namespace TEX
++{
++	GLuint boundTexture = 0;
++	std::unordered_map<GLuint, bool> smoothOf;
++}
++
++namespace GLCache
++{
++	unsigned int uniformsSent = 0, uniformsSkipped = 0, texturesBound = 0, texturesSkipped = 0,
++	             filtersSet = 0, filtersSkipped = 0;
++	unsigned int generation = 0;
++
++	bool enabled()
++	{
++		static int on = -1;
++
++		if (on < 0)
++		{
++			const char *env = SDL_getenv("MKXPZ_GL_CACHE");
++			on = !(env && env[0] == '0');
++			Debug() << "GL call cache:" << (on ? "on" : "off (MKXPZ_GL_CACHE=0)");
++		}
++
++		return on;
++	}
++}
++
+ namespace GLMeta
+ {
+ 
+diff --git a/src/display/gl/gl-util.h b/src/display/gl/gl-util.h
+index 099edb9..efe37e3 100644
+--- a/src/display/gl/gl-util.h
++++ b/src/display/gl/gl-util.h
+@@ -27,6 +27,8 @@
+ #include "sharedstate.h"
+ #include "config.h"
+ 
++#include <unordered_map>
++
+ /* Struct wrapping GLuint for some light type safety */
+ #define DEF_GL_ID \
+ struct ID \
+@@ -50,11 +52,37 @@ struct ID \
+ 	} \
+ };
+ 
++/* Skipping GL calls that would change nothing (MKXPZ_GL_CACHE): a shader
++ * program keeps its uniforms while other programs are bound, and a texture
++ * unit its texture, so sending the same value again only costs time, which
++ * mobile GPU drivers such as the R36S's Mali charge per call.
++ * MKXPZ_GL_CACHE=0 makes every call, as before. */
++namespace GLCache
++{
++	bool enabled();
++
++	/* Calls made and skipped, for MKXPZ_FRAME_STATS */
++	extern unsigned int uniformsSent, uniformsSkipped, texturesBound, texturesSkipped,
++	                    filtersSet, filtersSkipped;
++
++	/* Raised when a uniform goes to a program other than its own: every
++	 * program's uniforms are then no longer known */
++	extern unsigned int generation;
++}
++
+ /* 2D Texture */
+ namespace TEX
+ {
+ 	DEF_GL_ID
+ 
++	/* The texture bound to unit 0: everything but Shader::setTexUniform,
++	 * which uses other units, binds through bind() below. */
++	extern GLuint boundTexture;
++
++	/* The filtering setSmooth() last gave each texture; nothing else sets
++	 * it. A texture missing here gets the call. */
++	extern std::unordered_map<GLuint, bool> smoothOf;
++
+ 	inline ID gen()
+ 	{
+ 		ID id;
+@@ -65,11 +93,25 @@ namespace TEX
+ 
+ 	static inline void del(ID id)
+ 	{
++		/* Deleting a bound texture unbinds it, and GL gives its name,
++		 * with default filtering, to a texture made later */
++		if (id.gl == boundTexture)
++			boundTexture = 0;
++		smoothOf.erase(id.gl);
++
+ 		gl.DeleteTextures(1, &id.gl);
+ 	}
+ 
+ 	static inline void bind(ID id)
+ 	{
++		if (id.gl == boundTexture && GLCache::enabled())
++		{
++			++GLCache::texturesSkipped;
++			return;
++		}
++
++		boundTexture = id.gl;
++		++GLCache::texturesBound;
+ 		gl.BindTexture(GL_TEXTURE_2D, id.gl);
+ 	}
+ 
+@@ -102,9 +144,26 @@ namespace TEX
+ 	static inline void setSmooth(bool mode)
+ 	{
+ 		if (mode && shState->config().smoothScalingMipmaps) {
++			/* Mipmaps are made again from the texture's contents each time */
++			smoothOf.erase(boundTexture);
++			++GLCache::filtersSet;
+ 			gl.GenerateMipmap(GL_TEXTURE_2D);
+ 			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+ 		} else {
++			if (boundTexture != 0 && GLCache::enabled())
++			{
++				std::unordered_map<GLuint, bool>::iterator it = smoothOf.find(boundTexture);
++
++				if (it != smoothOf.end() && it->second == mode)
++				{
++					++GLCache::filtersSkipped;
++					return;
++				}
++
++				smoothOf[boundTexture] = mode;
++			}
++
++			++GLCache::filtersSet;
+ 			gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode ? GL_LINEAR : GL_NEAREST);
+ 		}
+ 
+diff --git a/src/display/gl/shader.cpp b/src/display/gl/shader.cpp
+index 980d995..17dffe0 100644
+--- a/src/display/gl/shader.cpp
++++ b/src/display/gl/shader.cpp
+@@ -112,7 +112,7 @@ static void printProgramLog(GLuint program)
+ 	std::clog << "Program log:\n" << log;
+ }
+ 
+-Shader::Shader() : initialized(false)
++Shader::Shader() : initialized(false), uniformCacheGeneration(0)
+ {
+ #ifdef MKXPZ_BUILD_XCODE
+     if (Shader::shaderCommon.empty())
+@@ -277,6 +277,84 @@ void Shader::setVec4Uniform(GLint location, const Vec4 &vec)
+ 	gl.Uniform4f(location, vec.x, vec.y, vec.z, vec.w);
+ }
+ 
++bool Shader::uniformChanged(GLint location, const void *value, size_t size)
++{
++	if (!GLCache::enabled())
++	{
++		++GLCache::uniformsSent;
++		return true;
++	}
++
++	if (glState.program.get() != program)
++	{
++		/* The value goes to whichever program is bound */
++		++GLCache::generation;
++		++GLCache::uniformsSent;
++		return true;
++	}
++
++	if (uniformCacheGeneration != GLCache::generation)
++	{
++		uniformCache.clear();
++		uniformCacheGeneration = GLCache::generation;
++	}
++
++	if (location < 0 || location >= 1024 || size > sizeof(CachedUniform().bytes))
++	{
++		++GLCache::uniformsSent;
++		return true;
++	}
++
++	if ((size_t) location >= uniformCache.size())
++	{
++		CachedUniform unknown;
++		unknown.size = 0;
++		uniformCache.resize(location + 1, unknown);
++	}
++
++	CachedUniform &cached = uniformCache[location];
++
++	if (cached.size == size && memcmp(cached.bytes, value, size) == 0)
++	{
++		++GLCache::uniformsSkipped;
++		return false;
++	}
++
++	memcpy(cached.bytes, value, size);
++	cached.size = size;
++	++GLCache::uniformsSent;
++
++	return true;
++}
++
++void Shader::cachedUniform1f(GLint location, GLfloat x)
++{
++	if (uniformChanged(location, &x, sizeof(x)))
++		gl.Uniform1f(location, x);
++}
++
++void Shader::cachedUniform1i(GLint location, GLint x)
++{
++	if (uniformChanged(location, &x, sizeof(x)))
++		gl.Uniform1i(location, x);
++}
++
++void Shader::cachedUniform2f(GLint location, GLfloat x, GLfloat y)
++{
++	const GLfloat value[2] = { x, y };
++
++	if (uniformChanged(location, value, sizeof(value)))
++		gl.Uniform2f(location, x, y);
++}
++
++void Shader::cachedUniform4f(GLint location, const Vec4 &vec)
++{
++	const GLfloat value[4] = { vec.x, vec.y, vec.z, vec.w };
++
++	if (uniformChanged(location, value, sizeof(value)))
++		gl.Uniform4f(location, vec.x, vec.y, vec.z, vec.w);
++}
++
+ void Shader::setTexUniform(GLint location, unsigned unitIndex, TEX::ID texture)
+ {
+ 	GLenum texUnit = GL_TEXTURE0 + unitIndex;
+@@ -332,7 +410,7 @@ bool ShaderBase::framebufferScalingAllowed()
+ 
+ void ShaderBase::setTexSize(const Vec2i &value)
+ {
+-	gl.Uniform2f(u_texSizeInv, 1.f / value.x, 1.f / value.y);
++	cachedUniform2f(u_texSizeInv, 1.f / value.x, 1.f / value.y);
+ }
+ 
+ void ShaderBase::setTranslation(const Vec2i &value)
+@@ -480,7 +558,7 @@ void AlphaSpriteShader::setSpriteMat(const float value[16])
+ 
+ void AlphaSpriteShader::setAlpha(float value)
+ {
+-	gl.Uniform1f(u_alpha, value);
++	cachedUniform1f(u_alpha, value);
+ }
+ 
+ 
+@@ -583,30 +661,30 @@ void SpriteShader::setSpriteMat(const float value[16])
+ 
+ void SpriteShader::setTone(const Vec4 &tone)
+ {
+-	setVec4Uniform(u_tone, tone);
++	cachedUniform4f(u_tone, tone);
+ }
+ 
+ void SpriteShader::setColor(const Vec4 &color)
+ {
+-	setVec4Uniform(u_color, color);
++	cachedUniform4f(u_color, color);
+ }
+ 
+ void SpriteShader::setOpacity(float value)
+ {
+-	gl.Uniform1f(u_opacity, value);
++	cachedUniform1f(u_opacity, value);
+ }
+ 
+ void SpriteShader::setBushDepth(bool bushY, bool bushUnder, float bushSlope, float bushIntercept)
+ {
+-	gl.Uniform1f(u_bushY, bushY);
+-	gl.Uniform1f(u_bushUnder, bushUnder);
+-	gl.Uniform1f(u_bushSlope, bushSlope);
+-	gl.Uniform1f(u_bushIntercept, bushIntercept);
++	cachedUniform1f(u_bushY, bushY);
++	cachedUniform1f(u_bushUnder, bushUnder);
++	cachedUniform1f(u_bushSlope, bushSlope);
++	cachedUniform1f(u_bushIntercept, bushIntercept);
+ }
+ 
+ void SpriteShader::setBushOpacity(float value)
+ {
+-	gl.Uniform1f(u_bushOpacity, value);
++	cachedUniform1f(u_bushOpacity, value);
+ }
+ 
+ void SpriteShader::setPattern(const TEX::ID pattern, const Vec2 &dimensions)
+@@ -627,7 +705,7 @@ void SpriteShader::setPatternTile(bool value)
+ 
+ void SpriteShader::setShouldRenderPattern(bool value)
+ {
+-    gl.Uniform1i(u_renderPattern, value);
++    cachedUniform1i(u_renderPattern, value);
+ }
+ 
+ void SpriteShader::setPatternOpacity(float value)
+@@ -647,7 +725,7 @@ void SpriteShader::setPatternZoom(const Vec2 &zoom)
+ 
+ void SpriteShader::setInvert(bool value)
+ {
+-    gl.Uniform1i(u_invert, value);
++    cachedUniform1i(u_invert, value);
+ }
+ 
+ 
+diff --git a/src/display/gl/shader.h b/src/display/gl/shader.h
+index adc6f12..376af92 100644
+--- a/src/display/gl/shader.h
++++ b/src/display/gl/shader.h
+@@ -26,6 +26,8 @@
+ #include "gl-util.h"
+ #include "glstate.h"
+ 
++#include <vector>
++
+ class ShaderNoConstructTag {};
+ 
+ class Shader
+@@ -58,11 +60,29 @@ protected:
+     static void setVec2Uniform(GLint location, const Vec2 &vec);
+ 	static void setTexUniform(GLint location, unsigned unitIndex, TEX::ID texture);
+ 
++	/* Uniforms sent only when their value changes (MKXPZ_GL_CACHE): a
++	 * program keeps them while others are bound. Each location given here
++	 * is written by these alone. */
++	bool uniformChanged(GLint location, const void *value, size_t size);
++	void cachedUniform1f(GLint location, GLfloat x);
++	void cachedUniform1i(GLint location, GLint x);
++	void cachedUniform2f(GLint location, GLfloat x, GLfloat y);
++	void cachedUniform4f(GLint location, const Vec4 &vec);
++
+ 	GLuint vertShader, fragShader;
+ 	GLuint program;
+ 	bool initialized;
+     
+ private:
++	struct CachedUniform
++	{
++		unsigned char bytes[16];
++		size_t size; /* 0: not known */
++	};
++
++	std::vector<CachedUniform> uniformCache;
++	unsigned int uniformCacheGeneration;
++
+ #ifdef MKXPZ_BUILD_XCODE
+     static std::string shaderCommon;
+ #endif
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index d8df9c9..b3b40de 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -835,15 +835,28 @@ struct FrameStats {
+         unsigned int textDraws, textBlends;
+         Bitmap::takeTextStats(textDraws, textBlends);
+ 
+-        char line[256];
++        /* GL calls a frame that MKXPZ_GL_CACHE skipped, of those asked for */
++        unsigned int uniforms = GLCache::uniformsSent + GLCache::uniformsSkipped,
++                     binds = GLCache::texturesBound + GLCache::texturesSkipped,
++                     filters = GLCache::filtersSet + GLCache::filtersSkipped;
++
++        char line[384];
+         snprintf(line, sizeof(line),
+                  "frame stats: %.1f fps | worst %.1f ms | logic %.1f ms | compose %.1f ms | present %.1f ms"
+-                 " | %u draws | text %u in %u blends",
++                 " | %u draws | text %u in %u blends"
++                 " | skipped %u/%u uniforms, %u/%u binds, %u/%u filters",
+                  frames * 1000.0 / windowMs, worst * msPerTick, logic * msPerTick / frames,
+                  compose * msPerTick / frames, present * msPerTick / frames,
+-                 draws / frames, textDraws, textBlends);
++                 draws / frames, textDraws, textBlends,
++                 GLCache::uniformsSkipped / frames, uniforms / frames,
++                 GLCache::texturesSkipped / frames, binds / frames,
++                 GLCache::filtersSkipped / frames, filters / frames);
+         Debug() << line;
+ 
++        GLCache::uniformsSent = GLCache::uniformsSkipped = 0;
++        GLCache::texturesBound = GLCache::texturesSkipped = 0;
++        GLCache::filtersSet = GLCache::filtersSkipped = 0;
++
+         windowStart = now;
+         logic = compose = present = worst = 0;
+         frames = draws = 0;
