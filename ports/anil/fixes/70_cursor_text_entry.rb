@@ -12,10 +12,17 @@
 # Options, since "Teclado" can't work. Saves keep the option as it was. A
 # prompt is limited to what that screen shows, 14 characters: names and
 # searches fit, mail is shorter than the game's 250. The controls are the
-# game's: D-pad and A choose, B deletes, Y goes to OK.
+# game's: D-pad and A choose, B deletes, X goes to OK. The screen has no
+# cancel, which a prompt had in Esc: there, B with nothing left to delete
+# leaves, and the prompt gets back the text it started with.
 module R36S
   module CursorTextEntry
     CURSOR = 1   # PokemonSystem#textinput: 0 "Teclado", 1 "Cursor"
+
+    class << self
+      # While a prompt is open: the text it started with, which B gives back.
+      attr_reader :prompt_text
+    end
 
     # Characters the naming screen shows: one every 24 px from x = 160.
     def self.room
@@ -26,7 +33,10 @@ module R36S
     # message codes (\ts[]) a message box would read.
     def self.enter(message, text, maxlength)
       prompt = message.to_s.gsub(/\\[a-z]+\[[^\]]*\]/i, "")
+      @prompt_text = text.to_s
       pbEnterText(prompt, 0, [maxlength.to_i, room].min, text.to_s)
+    ensure
+      @prompt_text = nil
     end
 
     module Option   # prepended to PokemonSystem
@@ -47,13 +57,38 @@ module R36S
         CursorTextEntry.enter(message, currenttext, maxlength)
       end
     end
+
+    module Screen   # prepended to PokemonEntryScene2, the naming screen
+      def pbEntry
+        text = CursorTextEntry.prompt_text
+        return super if text.nil?
+
+        @r36s_prompt = true
+        catch(:r36s_leave) { return super }
+        Input.update   # as the game's pbEntry does when it ends
+        text
+      ensure
+        @r36s_prompt = false
+      end
+
+      # pbEntry calls it first on every frame, before it reads B.
+      def pbMoveCursor
+        if @r36s_prompt && @helper.length.zero? && Input.trigger?(Input::BACK)
+          pbPlayCancelSE
+          throw :r36s_leave
+        end
+        super
+      end
+    end
   end
 end
 
 if defined?(PokemonSystem) && PokemonSystem.method_defined?(:textinput) &&
-   %i[pbEnterText pbMessageFreeText pb_message_free_text_with_on_input].all? { |name| Object.private_method_defined?(name) }
+   %i[pbEnterText pbMessageFreeText pb_message_free_text_with_on_input].all? { |name| Object.private_method_defined?(name) } &&
+   defined?(PokemonEntryScene2) && %i[pbEntry pbMoveCursor].all? { |name| PokemonEntryScene2.method_defined?(name) }
   PokemonSystem.prepend(R36S::CursorTextEntry::Option)
   Object.prepend(R36S::CursorTextEntry::Prompts)
+  PokemonEntryScene2.prepend(R36S::CursorTextEntry::Screen)
   MenuHandlers.remove(:options_menu, :text_input_style) if defined?(MenuHandlers)
   R36S.log("cursor text entry fix applied")
 else

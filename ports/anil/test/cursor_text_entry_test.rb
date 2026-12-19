@@ -9,6 +9,33 @@ module Graphics
   end
 end
 
+# The buttons pressed, one a frame: Input::BACK, Input::USE or a letter typed
+# on the screen's keyboard.
+module Input
+  BACK = 2
+  USE = 13
+
+  def self.press(*frames)
+    @frames = frames
+  end
+
+  def self.update
+    @now = @frames.shift
+  end
+
+  def self.trigger?(button)
+    @now == button
+  end
+
+  def self.letter
+    @now if @now.is_a?(String)
+  end
+
+  def self.idle?
+    @now.nil?
+  end
+end
+
 class PokemonSystem
   attr_accessor :textinput
 
@@ -29,11 +56,56 @@ module MenuHandlers
   end
 end
 
+SOUNDS = []
+
+def pbPlayCancelSE
+  SOUNDS << :cancel
+end
+
+# The game's naming screen, reduced to its loop: B deletes, A on OK takes the
+# text, a letter goes in. Out of buttons, it is still open.
+class PokemonEntryScene2
+  def initialize(text, minlength)
+    @helper = Struct.new(:text) do
+      def length
+        text.length
+      end
+
+      def delete
+        self.text = text[0...-1]
+      end
+    end.new(text.dup)
+    @minlength = minlength
+  end
+
+  def pbMoveCursor
+    false
+  end
+
+  def pbEntry
+    loop do
+      Graphics.update
+      Input.update
+      return :open if Input.idle?
+      next if pbMoveCursor
+
+      if Input.trigger?(Input::BACK)
+        @helper.delete
+        pbPlayCancelSE
+      elsif Input.trigger?(Input::USE)
+        return @helper.text if @helper.length >= @minlength
+      elsif Input.letter
+        @helper.text += Input.letter
+      end
+    end
+  end
+end
+
 SCREENS = []
 
 def pbEnterText(helptext, minlength, maxlength, initial_text = "", _mode = 0, _pokemon = nil, _nofadeout = false)
   SCREENS << [$PokemonSystem.textinput == 0 ? :keyboard : :cursor, helptext, minlength, maxlength, initial_text]
-  "Pika"
+  PokemonEntryScene2.new(initial_text, minlength).pbEntry
 end
 
 def pbMessageFreeText(message, _currenttext, _passwordbox, _maxlength, _width = 240)
@@ -52,7 +124,12 @@ LOG = TestPort.capture { R36S.apply_fixes }
 class CursorTextEntryFixTest < Minitest::Test
   def setup
     SCREENS.clear
+    SOUNDS.clear
     $PokemonSystem = PokemonSystem.new
+  end
+
+  def search(text = "")
+    pb_message_free_text_with_on_input("¿Qué objeto deseas buscar?", text, false, 32, 240, ->(_text, _char = "") {})
   end
 
   def test_applied
@@ -60,6 +137,7 @@ class CursorTextEntryFixTest < Minitest::Test
   end
 
   def test_names_use_the_cursor_keyboard
+    Input.press("P", "i", "k", "a", Input::USE)
     assert_equal "Pika", pbEnterText("¿Cuál es tu nombre?", 1, 7)
     assert_equal [[:cursor, "¿Cuál es tu nombre?", 1, 7, ""]], SCREENS
   end
@@ -74,20 +152,44 @@ class CursorTextEntryFixTest < Minitest::Test
   end
 
   def test_prompts_open_the_cursor_keyboard
+    Input.press("P", "i", "k", "a", Input::USE)
     assert_equal "Pika", pbMessageFreeText("¿Qué Pokémon buscar?", "", false, 32) { flunk "a keyboard box" }
-    assert_equal "Pika", pb_message_free_text_with_on_input("¿Qué objeto deseas buscar?", "", false, 32, 240,
-                                                            ->(_text, _char = "") {})
+    Input.press("P", "i", "k", "a", Input::USE)
+    assert_equal "Pika", search
     assert_equal [[:cursor, "¿Qué Pokémon buscar?", 0, 14, ""], [:cursor, "¿Qué objeto deseas buscar?", 0, 14, ""]],
                  SCREENS
   end
 
   def test_text_and_shorter_limits_are_kept
+    Input.press(Input::USE)
     pbMessageFreeText("Introduce la contraseña de 8 caracteres.", "ABC", false, 8)
     assert_equal [[:cursor, "Introduce la contraseña de 8 caracteres.", 0, 8, "ABC"]], SCREENS
   end
 
   def test_message_codes_are_left_out
+    Input.press(Input::USE)
     pbMessageFreeText("\\ts[]Busca una especie.", "", false, 100, 512)
     assert_equal [[:cursor, "Busca una especie.", 0, 14, ""]], SCREENS
+  end
+
+  def test_b_leaves_an_empty_prompt
+    Input.press(Input::BACK, "P")
+    assert_equal "", search
+    assert_equal [:cancel], SOUNDS
+    assert_nil R36S::CursorTextEntry.prompt_text
+  end
+
+  def test_b_deletes_then_leaves_with_the_text_the_prompt_had
+    Input.press("D", Input::BACK, Input::USE)
+    assert_equal "AB", search("AB")
+    Input.press(Input::BACK, Input::BACK, Input::BACK)
+    assert_equal "AB", search("AB")
+    assert_equal %i[cancel cancel cancel cancel], SOUNDS
+  end
+
+  def test_names_keep_b_for_deleting
+    Input.press(Input::BACK, Input::BACK)
+    assert_equal :open, pbEnterText("¿Cuál es tu nombre?", 0, 7)
+    assert_equal %i[cancel cancel], SOUNDS
   end
 end

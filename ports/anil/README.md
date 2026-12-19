@@ -12,7 +12,9 @@ Port of Pokémon Añil 4.1.1 by LBDS (Pokémon Essentials v21.1) to the R36S.
 3. Restart EmulationStation and start **Pokemon Anil** from Ports.
 
 Saves are kept in `/home/ark/.local/share/Pokemon Anil/`, outside the port
-folder, so updating the port keeps them. An older install in
+folder, so updating the port keeps them. To update, delete
+`ports/anil/r36s/` before copying the new `ports/` folder: fixes an older
+version had and this one dropped would still load. An older install in
 `/roms/ports/mkxp/` can be deleted together with its launcher once this one
 runs. If the game doesn't start, `ports/anil/logs/mkxp-z.log` says why.
 
@@ -49,8 +51,9 @@ start the game again: `x = BACK`, for example, opens the menu with X.
   - Typing (names; searching the Bag, Pokédex and PC; mail): always on the
     game's own on-screen keyboard, its "Cursor" text entry, since everything
     else waits for a real keyboard. The option is gone from Options. D-pad
-    and A choose, B deletes, Y goes to OK. Texts other than names hold the
-    14 characters that keyboard shows.
+    and A choose, B deletes, X goes to OK. B in an empty box leaves it,
+    except in names. Texts other than names hold the 14 characters that
+    keyboard shows.
 - Patches in `ports/anil/r36s/patches/`, to the game's plugins:
   - Advanced AI off: trainers use Pokémon Essentials' standard AI.
   - Randomizer: 30% of random moves share a type with the Pokémon, not 15%.
