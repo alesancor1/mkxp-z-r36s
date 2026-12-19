@@ -12,6 +12,12 @@ module TrainerSensor
   end
 end
 
+# And for the profiler, the bars' update
+def update_trainer_bars
+  :bars
+end
+
+ENV["R36S_PROFILE"] = "1"
 TestPort.load(["ports/anil/fixes/50_trainer_bars.rb"])
 LOG = TestPort.capture { R36S.apply_fixes }
 
@@ -32,5 +38,10 @@ class TrainerBarsFixTest < Minitest::Test
     TrainerSensor.created = false
     TrainerSensor.create(2)   # bars were hidden: new bitmaps, painted
     assert_equal 3, TrainerSensor.paints
+  end
+
+  def test_profiler_times_the_bars
+    assert_includes R36S::Profiler.labels, :trainer_bars
+    assert_equal :bars, update_trainer_bars
   end
 end

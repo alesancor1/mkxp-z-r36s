@@ -20,3 +20,6 @@ if defined?(TrainerSensor) && TrainerSensor.respond_to?(:create)
 else
   R36S.log("trainer bars fix skipped: bars disabled or changed")
 end
+
+# The profiler times the bars' update, the trainer scan included
+R36S.profile { |p| p.wrap(Object, :update_trainer_bars, :trainer_bars) }

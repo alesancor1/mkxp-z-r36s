@@ -62,7 +62,10 @@ settings in `engine/build/lib.sh`. Logs are in `.work/engine/logs/`.
    copies it next to the game for players to edit, and updates keep it.
    `README.md` goes next to `ports/` in the zip.
 3. `make <id> DEV=1`, install it, and play with the `profile` file to find
-   what is slow. Reverse-engineer the game to find out why (see `AGENTS.md`).
+   what is slow. It times the frame and the map scene; a fix adds the parts
+   of the scene to time in its game with
+   `R36S.profile { |p| p.wrap(Klass, :meth, :label) }`, as the profiles do.
+   Reverse-engineer the game to find out why it is slow (see `AGENTS.md`).
 4. Change the game in one of two ways. The game's files are never modified:
    both apply in memory when the game starts.
    - `fixes/NN_name.rb`: Ruby that wraps the game's methods once its scripts

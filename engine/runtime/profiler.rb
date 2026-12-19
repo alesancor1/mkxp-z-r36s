@@ -1,19 +1,25 @@
 # Frame profiler, loaded when the launcher finds a "profile" file in the port
 # folder. Once per second it appends to logs/profile.log the average time per
-# frame spent in the main parts of the map update, plus Ruby GC activity:
+# frame spent drawing and in the map scene, plus Ruby GC activity:
 #
-#   fps 31 | frame 32.1 | graphics 9.8 | scene 21.0 [maps 6.1 player 1.2 spritesets 11.3 ...] | gc 2.0/s 3.1 ms | alloc 9.1k/frame
+#   fps 31 | frame 32.1 | graphics 9.8 | scene 21.0 [maps 6.1 events 4.0 player 1.2 ...] | gc 2.0/s 3.1 ms | alloc 9.1k/frame
 #
 # Times are milliseconds per frame. "graphics" is Graphics.update: drawing
 # plus waiting for the display; mkxp-z's own "frame stats" lines in
-# logs/mkxp-z.log split that part further.
+# logs/mkxp-z.log split that part further. "scene" is Scene_Map#update; the
+# parts in [...] are those the fixes add with R36S.profile (preload.rb), in
+# the order they add them: a profile's fixes for the game's framework, and
+# the port's own.
 module R36S
   module Profiler
+    TOP = %i[graphics scene].freeze   # the rest are parts of scene
+
     @time = Hash.new(0.0)
+    @labels = []
     @frames = 0
 
     class << self
-      attr_reader :time
+      attr_reader :time, :labels
 
       def now
         Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -23,6 +29,7 @@ module R36S
       # under +label+.
       def wrap(owner, meth, label)
         return false unless owner.method_defined?(meth) || owner.private_method_defined?(meth)
+        label(label)
         private_method = owner.private_method_defined?(meth)
         mod = Module.new do
           define_method(meth) do |*args, **kwargs, &block|
@@ -37,6 +44,12 @@ module R36S
         end
         owner.prepend(mod)
         true
+      end
+
+      # Lists +name+ among the parts of scene, for code that adds to time
+      # itself; wrap lists its label
+      def label(name)
+        @labels << name unless TOP.include?(name) || @labels.include?(name)
       end
 
       def start
@@ -59,9 +72,8 @@ module R36S
                  "frame #{format('%.1f', elapsed * 1000 / @frames)}",
                  "graphics #{per_frame.call(:graphics)}"]
         if @time.key?(:scene)   # on the map
-          inner = %i[interpreter player maps spritesets tilemap characters frame_update trainer_bars]
-                  .select { |l| @time.key?(l) }.map { |l| "#{l} #{per_frame.call(l)}" }
-          parts << "scene #{per_frame.call(:scene)} [#{inner.join(' ')}]"
+          inner = @labels.select { |l| @time.key?(l) }.map { |l| "#{l} #{per_frame.call(l)}" }
+          parts << "scene #{per_frame.call(:scene)}#{" [#{inner.join(' ')}]" unless inner.empty?}"
         end
         gc_count = GC.count
         gc_time = GC.stat[:time]
@@ -82,9 +94,6 @@ module R36S
   end
 end
 
-# Labels nest: [...] are parts of "scene", and tilemap, characters and
-# frame_update are parts of spritesets. interpreter covers every event script
-# (the map's and parallel processes), so it overlaps maps.
 begin
   p = R36S::Profiler
   p.start
@@ -97,25 +106,10 @@ begin
     end
   end)
   p.wrap(Scene_Map, :update, :scene) if defined?(Scene_Map)
-  p.wrap(Scene_Map, :updateMaps, :maps) if defined?(Scene_Map)
-  p.wrap(Scene_Map, :updateSpritesets, :spritesets) if defined?(Scene_Map)
-  p.wrap(Interpreter, :update, :interpreter) if defined?(Interpreter)
-  p.wrap(Game_Player, :update, :player) if defined?(Game_Player)
-  p.wrap(TilemapRenderer, :update, :tilemap) if defined?(TilemapRenderer)
-  p.wrap(Sprite_Character, :update, :characters) if defined?(Sprite_Character)
-  p.wrap(Object, :update_trainer_bars, :trainer_bars)
-  if defined?(EventHandlers) && EventHandlers.respond_to?(:trigger)
-    EventHandlers.singleton_class.prepend(Module.new do
-      def trigger(event, *args)
-        return super unless event == :on_frame_update
-        start = R36S::Profiler.now
-        begin
-          super
-        ensure
-          R36S::Profiler.time[:frame_update] += R36S::Profiler.now - start
-        end
-      end
-    end)
+  R36S.profile_blocks.each do |block|
+    block.call(p)
+  rescue StandardError => e
+    R36S.log("profiler: a part from #{File.basename(block.source_location[0])} isn't timed: #{e.class}: #{e.message}")
   end
   R36S.log("profiler on: logs/profile.log")
 rescue StandardError => e

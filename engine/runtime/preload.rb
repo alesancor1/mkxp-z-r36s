@@ -36,6 +36,19 @@ module R36S
     Zlib.crc32(text.join("\n"))
   end
 
+  # The profiler (a "profile" file in the port folder) times the frame and
+  # the map scene; fixes add their game's parts of the scene with
+  # R36S.profile { |profiler| profiler.wrap(Klass, :meth, :label) }. The
+  # blocks run in order when the profiler starts, after every fix has
+  # loaded, so the times include the fixes' work.
+  def self.profile(&block)
+    profile_blocks << block
+  end
+
+  def self.profile_blocks
+    @profile_blocks ||= []
+  end
+
   def self.apply_fixes
     return if @applied
     @applied = true
