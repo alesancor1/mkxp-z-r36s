@@ -15,6 +15,7 @@
 #   profile           per-second frame timings in logs/
 #   no-zram           no compressed swap
 #   no-text-batching  text drawn one call at a time, as before (slower menus)
+#   no-sprite-batching  sprites drawn one call each, as before (slower maps)
 
 PORT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PORT" || exit 1
@@ -79,6 +80,7 @@ export RUBY_GC_MALLOC_LIMIT=${RUBY_GC_MALLOC_LIMIT:-33554432}
 [ -f controls.txt ] || cp r36s/controls.txt controls.txt 2>/dev/null
 [ -f controls.txt ] && export MKXPZ_CONTROLS="$PORT/controls.txt"
 [ -f no-text-batching ] && export MKXPZ_TEXT_BATCH=0
+[ -f no-sprite-batching ] && export MKXPZ_SPRITE_BATCH=0
 
 sample() {   # every 5 s: temperature, CPU MHz, CPU % of the game, free memory, swap used
     local pid=$1 s=0 prev now hz zone

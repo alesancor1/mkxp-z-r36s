@@ -1,0 +1,469 @@
+Draw sprites that are drawn the same way with one GL call.
+
+Each sprite was its own draw call, with its own vertex buffer, uploaded
+again whenever its source rect changed. Mobile GPU drivers such as the
+R36S's Mali charge for every call and every upload, and a Pokémon
+Essentials map draws some 400 sprites a frame, most of them tiles from one
+tileset: on the R36S, drawing a frame of the map took 12 to 14 ms.
+
+A sprite with no color, tone, flash, bush, invert, pattern or wave effect,
+unzoomed, unrotated and at a whole pixel, now goes into the batch of the
+sprites with its bitmap, opacity and blend type, and each batch is drawn
+with one call. Its quad is moved where the sprite matrix would put it,
+which is exact, and drawn with the same shaders and texture coordinates as
+before. A sprite joins a batch begun before other sprites only if it covers
+none of them, so sprites that overlap still blend in their order. Anything
+else drawn flushes the batches first, as does the end of each viewport.
+
+Under emulated GL the screen is the same, pixel for pixel, on three maps
+while standing, walking and running, and those maps draw some 420 sprites
+in 1 to 12 calls. MKXPZ_SPRITE_BATCH=0 draws each sprite on its own, as
+before. MKXPZ_FRAME_STATS=1 adds the sprites batched, the calls they took
+and the sprites drawn on their own to the frame stats.
+
+diff --git a/src/display/gl/scene.cpp b/src/display/gl/scene.cpp
+index a45d6c6..07c6e50 100644
+--- a/src/display/gl/scene.cpp
++++ b/src/display/gl/scene.cpp
+@@ -136,10 +136,17 @@ void Scene::composite()
+ 
+ 		if (e->visible)
+ 		{
++			/* Collected sprites go first */
++			if (!e->drawsBatched())
++				SpriteBatch::flush();
++
+ 			e->draw();
+ 			++drawCount;
+ 		}
+ 	}
++
++	/* Before whoever composited this scene changes the GL state */
++	SpriteBatch::flush();
+ }
+ 
+ 
+diff --git a/src/display/gl/scene.h b/src/display/gl/scene.h
+index e4a7966..f91f6d0 100644
+--- a/src/display/gl/scene.h
++++ b/src/display/gl/scene.h
+@@ -29,6 +29,24 @@
+ 
+ class SceneElement;
+ class Viewport;
++
++/* Sprite batching (sprite.cpp, MKXPZ_SPRITE_BATCH): sprites drawn the same
++ * way are collected and drawn together, with one GL draw call per group
++ * instead of one per sprite. Anything else drawn in a scene flushes them
++ * first, as does the end of each scene, so nothing is drawn out of order. */
++namespace SpriteBatch
++{
++	/* Draws the sprites collected so far */
++	void flush();
++
++	/* Before a frame's scene is drawn */
++	void beginFrame();
++
++	/* For MKXPZ_FRAME_STATS: sprites collected and the draw calls they
++	 * took, and sprites drawn on their own */
++	extern unsigned int sprites, draws, alone;
++}
++
+ class WindowVX;
+ class Window;
+ struct ScanRow;
+@@ -115,6 +133,10 @@ protected:
+ 	 */
+ 	virtual void draw() = 0;
+ 
++	/* Whether draw() goes through SpriteBatch, which flushes the sprites
++	 * collected before anything else draws */
++	virtual bool drawsBatched() const { return false; }
++
+ 	// FIXME: This should be a signal
+ 	virtual void onGeometryChange(const Scene::Geometry &) {}
+ 
+diff --git a/src/display/graphics.cpp b/src/display/graphics.cpp
+index b3b40de..c9a1966 100644
+--- a/src/display/graphics.cpp
++++ b/src/display/graphics.cpp
+@@ -514,6 +514,8 @@ public:
+         
+         shState->prepareDraw();
+         
++        SpriteBatch::beginFrame();
++        
+         pp.startRender();
+         
+         glState.viewport.set(IntRect(0, 0, w, h));
+@@ -785,6 +787,8 @@ private:
+  *   compose - drawing the scene: the CPU side of the GL calls
+  *   present - buffer swap and frame limiter: GPU completion, vsync wait
+  *   draws   - scene elements drawn per frame
++ *   batched - sprites SpriteBatch drew per frame, the GL draws they took,
++ *             and the sprites drawn on their own (effects, zoom, rotation)
+  *   text    - draw_text calls in the second, and the GPU blends they took */
+ struct FrameStats {
+     bool enabled, inUpdate;
+@@ -843,11 +847,13 @@ struct FrameStats {
+         char line[384];
+         snprintf(line, sizeof(line),
+                  "frame stats: %.1f fps | worst %.1f ms | logic %.1f ms | compose %.1f ms | present %.1f ms"
+-                 " | %u draws | text %u in %u blends"
++                 " | %u draws | batched %u in %u, %u alone | text %u in %u blends"
+                  " | skipped %u/%u uniforms, %u/%u binds, %u/%u filters",
+                  frames * 1000.0 / windowMs, worst * msPerTick, logic * msPerTick / frames,
+                  compose * msPerTick / frames, present * msPerTick / frames,
+-                 draws / frames, textDraws, textBlends,
++                 draws / frames, SpriteBatch::sprites / frames, SpriteBatch::draws / frames,
++                 SpriteBatch::alone / frames,
++                 textDraws, textBlends,
+                  GLCache::uniformsSkipped / frames, uniforms / frames,
+                  GLCache::texturesSkipped / frames, binds / frames,
+                  GLCache::filtersSkipped / frames, filters / frames);
+@@ -856,6 +862,7 @@ struct FrameStats {
+         GLCache::uniformsSent = GLCache::uniformsSkipped = 0;
+         GLCache::texturesBound = GLCache::texturesSkipped = 0;
+         GLCache::filtersSet = GLCache::filtersSkipped = 0;
++        SpriteBatch::sprites = SpriteBatch::draws = SpriteBatch::alone = 0;
+ 
+         windowStart = now;
+         logic = compose = present = worst = 0;
+diff --git a/src/display/sprite.cpp b/src/display/sprite.cpp
+index e6d945b..00edd26 100644
+--- a/src/display/sprite.cpp
++++ b/src/display/sprite.cpp
+@@ -43,6 +43,10 @@
+ #endif
+ 
+ #include <SDL_rect.h>
++#include <SDL_stdinc.h>
++
++#include <algorithm>
++#include <vector>
+ 
+ #include "sigslot/signal.hpp"
+ 
+@@ -52,6 +56,281 @@ static float fwrap(float value, float range)
+     return res < 0 ? res + range : res;
+ }
+ 
++/* Sprite batching (see scene.h). Each sprite used to be its own GL draw
++ * call, with its own vertex buffer uploaded again whenever its source rect
++ * changed. Mobile GPU drivers, such as the R36S's Mali, charge for every
++ * call and every upload, and a Pokémon Essentials map draws some 400 sprites
++ * a frame, most of them tiles from one tileset.
++ *
++ * A sprite drawn with no effect, at a whole pixel, unzoomed and unrotated, is
++ * collected instead: its quad goes into the batch of sprites drawn from the
++ * same bitmap, with the same shader, opacity and blend type. The quad is
++ * moved where the sprite matrix would put it, a whole-pixel translation that
++ * is exact in floating point, and drawn with an identity sprite matrix, the
++ * same texture coordinates and the same shaders: the same pixels as before.
++ * A sprite may join a batch begun before other sprites only if it covers
++ * none of them, so overlapping sprites still blend in their order.
++ * MKXPZ_SPRITE_BATCH=0 draws each sprite on its own, as before. */
++namespace SpriteBatch
++{
++    unsigned int sprites = 0, draws = 0, alone = 0;
++
++    static bool enabled()
++    {
++        static int on = -1;
++
++        if (on < 0)
++        {
++            const char *env = SDL_getenv("MKXPZ_SPRITE_BATCH");
++            on = !(env && env[0] == '0');
++            Debug() << "Sprite batching:" << (on ? "on" : "off (MKXPZ_SPRITE_BATCH=0)");
++        }
++
++        return on;
++    }
++
++    struct Batch
++    {
++        Bitmap *bitmap;
++        /* AlphaSpriteShader with 'opacity', else SimpleSpriteShader */
++        bool alpha;
++        float opacity;
++        BlendType blendType;
++        /* Where its sprites land, and all of them together */
++        std::vector<IntRect> rects;
++        IntRect bounds;
++        std::vector<SVertex> vertices;
++    };
++
++    /* The batches waiting, in drawing order. Those past 'pending' are kept
++     * for their memory. */
++    static std::vector<Batch> batches;
++    static size_t pending = 0, pendingSprites = 0;
++
++    /* How far back a sprite looks for its batch: batches it moves past, and
++     * the sprites in them it is compared with. Past either it starts a new
++     * batch, which is always correct. */
++    static const size_t LOOKBACK = 16, MAX_COMPARES = 512;
++
++    /* Indices are 16 bits: 4 vertices a sprite */
++    static const size_t MAX_SPRITES = 8192;
++
++    /* Vertex buffers, one per flush, written once each frame; three sets
++     * in turn, so none is written while the GPU may still read it */
++    struct Buffer
++    {
++        VBO::ID vbo;
++        GLMeta::VAO vao;
++        GLsizeiptr size;
++    };
++
++    static std::vector<Buffer> buffers[3];
++    static unsigned int bufferSet = 0;
++    static size_t buffersUsed = 0;
++    static std::vector<SVertex> upload;
++
++    static const float identity[16] =
++    {
++        1, 0, 0, 0,
++        0, 1, 0, 0,
++        0, 0, 1, 0,
++        0, 0, 0, 1
++    };
++
++    static bool intersect(const IntRect &a, const IntRect &b)
++    {
++        return a.x < b.x + b.w && b.x < a.x + a.w &&
++               a.y < b.y + b.h && b.y < a.y + a.h;
++    }
++
++    /* Whether 'rect' covers any sprite of 'batch'; past 'compares' it is
++     * assumed to */
++    static bool covers(const Batch &batch, const IntRect &rect, size_t &compares)
++    {
++        if (!intersect(batch.bounds, rect))
++            return false;
++
++        for (size_t i = 0; i < batch.rects.size(); ++i)
++        {
++            if (++compares > MAX_COMPARES || intersect(batch.rects[i], rect))
++                return true;
++        }
++
++        return false;
++    }
++
++    /* 'quad' is the sprite's quad, to be moved by (x, y) */
++    static void add(Bitmap *bitmap, bool alpha, float opacity, BlendType blendType,
++                    const Vertex *quad, int x, int y)
++    {
++        if (pendingSprites >= MAX_SPRITES)
++            flush();
++
++        const IntRect rect(x, y, (int) quad[2].pos.x, (int) quad[2].pos.y);
++
++        size_t target = pending;
++        size_t compares = 0;
++
++        for (size_t i = pending; i > 0 && pending - i < LOOKBACK; --i)
++        {
++            const Batch &batch = batches[i - 1];
++
++            if (batch.bitmap == bitmap && batch.alpha == alpha && batch.blendType == blendType &&
++                (!alpha || batch.opacity == opacity))
++            {
++                target = i - 1;
++                break;
++            }
++
++            /* It has to be drawn after what it covers */
++            if (covers(batch, rect, compares))
++                break;
++        }
++
++        if (target == pending)
++        {
++            if (batches.size() == pending)
++                batches.push_back(Batch());
++
++            Batch &batch = batches[pending++];
++            batch.bitmap = bitmap;
++            batch.alpha = alpha;
++            batch.opacity = opacity;
++            batch.blendType = blendType;
++            batch.rects.clear();
++            batch.vertices.clear();
++            batch.bounds = rect;
++        }
++
++        Batch &batch = batches[target];
++        batch.rects.push_back(rect);
++
++        int x1 = std::max(batch.bounds.x + batch.bounds.w, rect.x + rect.w);
++        int y1 = std::max(batch.bounds.y + batch.bounds.h, rect.y + rect.h);
++        batch.bounds.x = std::min(batch.bounds.x, rect.x);
++        batch.bounds.y = std::min(batch.bounds.y, rect.y);
++        batch.bounds.w = x1 - batch.bounds.x;
++        batch.bounds.h = y1 - batch.bounds.y;
++
++        const Vec2 offset((float) x, (float) y);
++
++        for (int i = 0; i < 4; ++i)
++        {
++            SVertex v;
++            v.pos = Vec2(quad[i].pos.x + offset.x, quad[i].pos.y + offset.y);
++            v.texPos = quad[i].texPos;
++            batch.vertices.push_back(v);
++        }
++
++        ++pendingSprites;
++        ++sprites;
++    }
++
++    static Buffer &takeBuffer()
++    {
++        std::vector<Buffer> &set = buffers[bufferSet];
++
++        if (buffersUsed == set.size())
++        {
++            Buffer buffer;
++            buffer.vbo = VBO::gen();
++            buffer.size = 0;
++
++            GLMeta::vaoFillInVertexData<SVertex>(buffer.vao);
++            buffer.vao.vbo = buffer.vbo;
++            buffer.vao.ibo = shState->globalIBO().ibo;
++            GLMeta::vaoInit(buffer.vao);
++
++            set.push_back(buffer);
++        }
++
++        return set[buffersUsed++];
++    }
++
++    void beginFrame()
++    {
++        bufferSet = (bufferSet + 1) % 3;
++        buffersUsed = 0;
++    }
++
++    void flush()
++    {
++        if (pending == 0)
++            return;
++
++        upload.clear();
++
++        for (size_t i = 0; i < pending; ++i)
++            upload.insert(upload.end(), batches[i].vertices.begin(), batches[i].vertices.end());
++
++        /* Before any vertex array is bound: binding the index buffer would
++         * change the bound one's */
++        shState->ensureQuadIBO(pendingSprites);
++
++        Buffer &buffer = takeBuffer();
++        const GLsizeiptr size = upload.size() * sizeof(SVertex);
++
++        VBO::bind(buffer.vbo);
++
++        if (size > buffer.size)
++        {
++            buffer.size = std::max<GLsizeiptr>(size, std::max<GLsizeiptr>(buffer.size * 2, 64 * sizeof(SVertex)));
++            VBO::allocEmpty(buffer.size, GL_STREAM_DRAW);
++        }
++
++        VBO::uploadSubData(0, size, dataPtr(upload));
++        VBO::unbind();
++
++        GLMeta::vaoBind(buffer.vao);
++
++        size_t first = 0;
++
++        for (size_t i = 0; i < pending; ++i)
++        {
++            const Batch &batch = batches[i];
++            const size_t count = batch.vertices.size() / 4;
++
++            /* What Sprite::draw sets for such a sprite */
++            ShaderBase *base;
++
++            if (batch.alpha)
++            {
++                AlphaSpriteShader &shader = shState->shaders().alphaSprite;
++                shader.bind();
++                shader.setSpriteMat(identity);
++                shader.setAlpha(batch.opacity);
++                shader.applyViewportProj();
++                base = &shader;
++            }
++            else
++            {
++                SimpleSpriteShader &shader = shState->shaders().simpleSprite;
++                shader.bind();
++                shader.setSpriteMat(identity);
++                shader.applyViewportProj();
++                base = &shader;
++            }
++
++            glState.blendMode.pushSet(batch.blendType);
++            batch.bitmap->bindTex(*base, false);
++            TEX::setSmooth(false);
++
++            gl.DrawElements(GL_TRIANGLES, count * 6, _GL_INDEX_TYPE,
++                            (const char *) 0 + first * 6 * sizeof(index_t));
++
++            glState.blendMode.pop();
++
++            first += count;
++            ++draws;
++        }
++
++        GLMeta::vaoUnbind(buffer.vao);
++
++        pending = 0;
++        pendingSprites = 0;
++    }
++}
++
+ struct SpritePrivate
+ {
+     Bitmap *bitmap;
+@@ -959,6 +1238,28 @@ void Sprite::draw()
+     p->invert             ||
+     (p->pattern && !p->pattern->isDisposed());
+     
++    /* Drawn with SimpleSpriteShader or AlphaSpriteShader, nearest-neighbour,
++     * at a whole pixel: collected (SpriteBatch) */
++    if (!renderEffect && SpriteBatch::enabled() && !p->wave.active &&
++        p->bitmap == p->realBitmap && !p->bitmap->hasHires() &&
++        !shState->config().enableHires &&
++        p->trans.getRotation() == 0 &&
++        p->trans.getScale().x == 1 && p->trans.getScale().y == 1)
++    {
++        const float *matrix = p->trans.getMatrix();
++        const float x = matrix[12], y = matrix[13];
++
++        if (x == (float) (int) x && y == (float) (int) y)
++        {
++            SpriteBatch::add(p->bitmap, p->opacity != 255, p->opacity.norm, p->blendType,
++                             p->quad.vert, (int) x, (int) y);
++            return;
++        }
++    }
++
++    SpriteBatch::flush();
++    ++SpriteBatch::alone;
++    
+     int scalingMethod = NearestNeighbor;
+ 
+     int sourceWidthHires = p->bitmap->hasHires() ? p->bitmap->getHires()->width() : p->bitmap->width();
+diff --git a/src/display/sprite.h b/src/display/sprite.h
+index 1b5068c..d70cad7 100644
+--- a/src/display/sprite.h
++++ b/src/display/sprite.h
+@@ -82,6 +82,7 @@ private:
+ 	SpritePrivate *p;
+ 
+ 	void draw();
++	bool drawsBatched() const { return true; }
+ 	void onGeometryChange(const Scene::Geometry &);
+ 
+ 	void releaseResources();

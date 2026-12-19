@@ -45,6 +45,7 @@ it starts:
 | `debug` | Verbose SDL log, plus CPU, temperature and memory samples in `logs/perf.log` |
 | `no-zram` | No compressed swap |
 | `no-text-batching` | Text drawn one piece at a time, as before: try it if text looks wrong (menus get slower) |
+| `no-sprite-batching` | Sprites drawn one at a time, as before: try it if sprites look wrong or out of place (maps get slower) |
 
 Saves go to `game/`, or to `/home/ark/.local/share/<game title>/` for games
 that use mkxp-z's data folder (Pokémon Essentials does).
