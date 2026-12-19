@@ -6,11 +6,11 @@
 # that commit, with <tag>.zip, <tag>-sources.tar.gz (everything it is built
 # from) and a changelog.
 #
-#   release.sh check <package> <tag> [--overwrite]     before building
-#   release.sh deps-key                              cache key of the libraries' build
-#   release.sh sources <file>                        the sources, as a .tar.gz
-#   release.sh changelog <package> <tag> [<commit>]
-#   release.sh publish <package> <tag> [--overwrite]   dist/<package>.zip, dist/sources.tar.gz
+#   release.sh check <package> <version> [--overwrite]     before building
+#   release.sh deps-key                                  cache key of the libraries' build
+#   release.sh sources <file>                            the sources, as a .tar.gz
+#   release.sh changelog <package> <version> [<commit>]
+#   release.sh publish <package> <version> [--overwrite]   dist/<package>.zip, dist/sources.tar.gz
 # shellcheck source=engine/build/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../engine/build/lib.sh"
 shopt -s nullglob
@@ -109,26 +109,34 @@ exists() {   # <tag>: what GitHub has under that name: release, tag, both or not
     echo "${found[*]}"
 }
 
-releasable() {   # <package> <tag> [--overwrite]: what exists under the tag
-    local package="${1:?package}" tag="${2:?tag}" overwrite="${3:-}" found
-    [[ -z $overwrite || $overwrite == --overwrite ]] || die "unknown option $overwrite"
+tag_of() {   # <package> <version>: the release's tag, <package>-<version>
+    local package="${1:?package}" version="${2:-}"
     package_dir "$package" > /dev/null
-    [[ $tag =~ ^$package-[A-Za-z0-9._+-]+$ ]] && git check-ref-format "refs/tags/$tag" \
-        || die "$tag: a $package release is tagged $package-<version>, e.g. $package-1.0.0"
+    [[ $version != "$package"-* ]] || die "$version: give the version alone (${version#"$package"-}), the tag adds $package-"
+    [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] && git check-ref-format "refs/tags/$package-$version" \
+        || die "'$version': a version is letters, digits and . _ + -, e.g. 1.0.0"
+    echo "$package-$version"
+}
+
+releasable() {   # <package> <tag> [--overwrite]: what exists under the tag
+    local tag="${2:?tag}" overwrite="${3:-}" found
+    [[ -z $overwrite || $overwrite == --overwrite ]] || die "unknown option $overwrite"
     found=$(exists "$tag")
     [[ -z $found || -n $overwrite ]] || die "$tag exists ($found): tick overwrite to replace it"
     echo "$found"
 }
 
-check() {   # <package> <tag> [--overwrite]
-    local found
-    found=$(releasable "$@")
-    note "${2:-}: ${found:+replaces the $found, }ready to build"
+check() {   # <package> <version> [--overwrite]
+    local tag found
+    tag=$(tag_of "${1:-}" "${2:-}")
+    found=$(releasable "$1" "$tag" "${3:-}")
+    note "$tag: ${found:+replaces the $found, }ready to build"
 }
 
-publish() {   # <package> <tag> [--overwrite]
-    local package="${1:?package}" tag="${2:?tag}" found sha out title game_version
-    found=$(releasable "$@")
+publish() {   # <package> <version> [--overwrite]
+    local package="${1:?package}" tag found sha out title game_version
+    tag=$(tag_of "$package" "${2:-}")
+    found=$(releasable "$package" "$tag" "${3:-}")
     [[ -f $ROOT/dist/$package.zip && -f $ROOT/dist/sources.tar.gz ]] \
         || die "no dist/$package.zip and dist/sources.tar.gz: build them first"
     sha=$(git rev-parse HEAD)
@@ -152,7 +160,7 @@ case "${1:-}" in
     check)     shift; check "$@" ;;
     deps-key)  deps_key ;;
     sources)   shift; sources "$@" ;;
-    changelog) shift; changelog "$@" ;;
+    changelog) shift; tag=$(tag_of "${1:-}" "${2:-}"); changelog "$1" "$tag" "${3:-HEAD}" ;;
     publish)   shift; publish "$@" ;;
     *)         sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

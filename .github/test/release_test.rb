@@ -115,7 +115,7 @@ class ReleaseTest < Minitest::Test
   end
 
   def changelog(package)
-    run!("changelog", package, "#{package}-2")
+    run!("changelog", package, "2")
   end
 
   # What the Release workflow's build job hands over, in dist/.
@@ -138,26 +138,31 @@ class ReleaseTest < Minitest::Test
 
   def test_package_names_are_checked
     add_port("Bad-Id", "")
-    assert_match(/lowercase letters/, refused("check", "Bad-Id", "Bad-Id-1"))
+    assert_match(/lowercase letters/, refused("check", "Bad-Id", "1"))
     add_port("tools", "")
-    assert_match(/the name 'tools' is taken/, refused("check", "tools", "tools-1"))
-    assert_match(/nope is not a package/, refused("check", "nope", "nope-1"))
+    assert_match(/the name 'tools' is taken/, refused("check", "tools", "1"))
+    assert_match(/nope is not a package/, refused("check", "nope", "1"))
     assert_empty gh_calls
   end
 
-  def test_tags_name_their_package
-    %w[engine-1 demo1 demo- demo-1..2 demo-1/2].each do |tag|
-      assert_match(/a demo release is tagged demo-<version>/, refused("check", "demo", tag), tag)
+  def test_versions_are_checked
+    ["", "-1", ".1", "1..2", "1/2", "1 2", "1.", "1.lock"].each do |version|
+      assert_match(/a version is letters, digits and \. _ \+ -, e\.g\. 1\.0\.0/, refused("check", "demo", version), version)
     end
     assert_empty gh_calls
   end
 
+  def test_the_tag_adds_the_package
+    assert_match(/demo-1\.0: give the version alone \(1\.0\), the tag adds demo-/, refused("check", "demo", "demo-1.0"))
+    assert_match(/engine-v2_rc\+1: ready to build/, run!("check", "engine", "v2_rc+1"))
+  end
+
   def test_check_before_building
-    assert_match(/demo-1: ready to build/, run!("check", "demo", "demo-1"))
+    assert_match(/demo-1: ready to build/, run!("check", "demo", "1"))
     on_github("releases", "demo-1")
     on_github("tags", "demo-1")
-    assert_match(/demo-1 exists \(release tag\): tick overwrite to replace it/, refused("check", "demo", "demo-1"))
-    assert_match(/demo-1: replaces the release tag, ready to build/, run!("check", "demo", "demo-1", "--overwrite"))
+    assert_match(/demo-1 exists \(release tag\): tick overwrite to replace it/, refused("check", "demo", "1"))
+    assert_match(/demo-1: replaces the release tag, ready to build/, run!("check", "demo", "1", "--overwrite"))
     refute_match(/^(release delete|release create|api -X)/, gh_calls)
   end
 
@@ -225,7 +230,7 @@ class ReleaseTest < Minitest::Test
     released("demo")
     change("ports/demo/fixes/50_fix.rb", "fix(demo): typing")
     built("demo")
-    run!("publish", "demo", "demo-1.1")
+    run!("publish", "demo", "1.1")
     release = github_release("demo-1.1")
     assert_equal head, release["target"]
     assert_equal "Demo 2.0 (demo-1.1)", release["title"]
@@ -239,7 +244,7 @@ class ReleaseTest < Minitest::Test
 
   def test_publish_the_engine
     built("engine")
-    run!("publish", "engine", "engine-1.0.0")
+    run!("publish", "engine", "1.0.0")
     release = github_release("engine-1.0.0")
     assert_equal "mkxp-z (engine-1.0.0)", release["title"]
     assert_equal %w[engine-1.0.0-sources.tar.gz engine-1.0.0.zip], release["assets"].sort
@@ -251,8 +256,8 @@ class ReleaseTest < Minitest::Test
     on_github("releases", "demo-1")
     on_github("tags", "demo-1")
     on_github("tags", "demo-2")
-    assert_match(/demo-1 exists \(release tag\): tick overwrite to replace it/, refused("publish", "demo", "demo-1"))
-    assert_match(/demo-2 exists \(tag\): tick overwrite/, refused("publish", "demo", "demo-2"))
+    assert_match(/demo-1 exists \(release tag\): tick overwrite to replace it/, refused("publish", "demo", "1"))
+    assert_match(/demo-2 exists \(tag\): tick overwrite/, refused("publish", "demo", "2"))
     refute_match(/^(release delete|release create|api -X)/, gh_calls)
   end
 
@@ -260,7 +265,7 @@ class ReleaseTest < Minitest::Test
     built("demo")
     on_github("releases", "demo-1", "{}")
     on_github("tags", "demo-1", "an older commit")
-    run!("publish", "demo", "demo-1", "--overwrite")
+    run!("publish", "demo", "1", "--overwrite")
     assert_match(/^release delete demo-1 --yes --cleanup-tag$/, gh_calls)
     assert_equal head, github_release("demo-1")["target"]
   end
@@ -268,7 +273,7 @@ class ReleaseTest < Minitest::Test
   def test_overwrite_replaces_a_tag_alone
     built("demo")
     on_github("tags", "demo-1", "an older commit")
-    run!("publish", "demo", "demo-1", "--overwrite")
+    run!("publish", "demo", "1", "--overwrite")
     assert_match(%r{^api -X DELETE repos/\{owner\}/\{repo\}/git/refs/tags/demo-1$}, gh_calls)
     assert_equal head, github_release("demo-1")["target"]
   end
@@ -277,7 +282,7 @@ class ReleaseTest < Minitest::Test
     built("engine")
     on_github("releases", "demo-1", "{}")
     on_github("tags", "demo-1")
-    assert_match(%r{no dist/demo.zip}, refused("publish", "demo", "demo-1", "--overwrite"))
+    assert_match(%r{no dist/demo.zip}, refused("publish", "demo", "1", "--overwrite"))
     assert_equal "{}", File.read(File.join(@hub, "releases", "demo-1"))
     refute_match(/^(release delete|api -X)/, gh_calls)
   end

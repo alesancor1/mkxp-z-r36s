@@ -13,8 +13,8 @@ on:
         description: Package to release, engine or a port (its folder in ports/)
         required: true
         type: string
-      tag:
-        description: Tag, <package>-<version> (anil-1.0.0)
+      version:
+        description: Version (1.0.0); the release is tagged <package>-<version>
         required: true
         type: string
       overwrite:
@@ -35,7 +35,7 @@ defaults:
 
 env:
   PACKAGE: ${{ inputs.package }}
-  TAG: ${{ inputs.tag }}
+  VERSION: ${{ inputs.version }}
   OVERWRITE: ${{ inputs.overwrite && '--overwrite' || '' }}
   GH_TOKEN: ${{ github.token }}
 
@@ -46,8 +46,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-      - name: Check the package and the tag
-        run: .github/release.sh check "$PACKAGE" "$TAG" $OVERWRITE
+      - name: Check the package and the version
+        run: .github/release.sh check "$PACKAGE" "$VERSION" $OVERWRITE
       - uses: ./.github/actions/build-image
       - run: make test
       - id: keys
@@ -78,7 +78,7 @@ jobs:
           compression-level: 0   # compressed already
 
   release:
-    name: Release ${{ inputs.tag }}
+    name: Release ${{ inputs.package }}-${{ inputs.version }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -91,4 +91,4 @@ jobs:
         with:
           name: release
           path: dist
-      - run: .github/release.sh publish "$PACKAGE" "$TAG" $OVERWRITE
+      - run: .github/release.sh publish "$PACKAGE" "$VERSION" $OVERWRITE

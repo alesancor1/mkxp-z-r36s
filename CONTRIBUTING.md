@@ -119,9 +119,10 @@ Each push to `main` runs the tests. Nothing is built until a release.
 
 To release a package, run the Release workflow (Actions, Release, Run
 workflow) on a branch, with the package, `engine` or a port's id, and a
-tag, `<package>-<version>` (`anil-1.0.0`). It builds that package alone,
-without game files, keeps the zip and the sources as the run's `release`
-artifact, and publishes them, tagged at the commit it ran on. The changelog
-lists the commits since the package's previous release that changed its
-files (`paths_of` in `.github/release.sh`). If the release or the tag
-exists, it fails before building, unless *overwrite* is ticked.
+version (`1.0.0`): the release is tagged `<package>-<version>`
+(`anil-1.0.0`). It builds that package alone, without game files, keeps the
+zip and the sources as the run's `release` artifact, and publishes them,
+tagged at the commit it ran on. The changelog lists the commits since the
+package's previous release that changed its files (`paths_of` in
+`.github/release.sh`). If the release or the tag exists, it fails before
+building, unless *overwrite* is ticked.
