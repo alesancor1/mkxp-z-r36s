@@ -14,7 +14,7 @@ engine/
   runtime/           shipped with every port: launch steps, Ruby loader
   profiles/          fixes shared by games on one framework (essentials-v21/)
   standalone/        the engine's own package: an empty port for any game
-  test/
+  test/              its tests, and emulator/: plays a port's game here
 ports/
   build/             packaging, script decompiler, reverse-engineering tools, test/
   <id>/              one game: port.env, launcher.sh, mkxp.json, controls.txt,
@@ -30,6 +30,7 @@ dist/                the zips                                 make engine, make 
 .work/engine/        pinned sources, libraries, engine build  make engine
 .work/ports/<id>/    the game's decompiled scripts            make <id> DEV=1
 .tools/              REA, Ghidra and their runtimes           make tools
+.work/emulator/      the emulator's runs, your probes         engine/test/emulator/bed.sh
 ```
 
 ## Build
@@ -42,7 +43,7 @@ make engine          # dist/engine.zip; the first build takes about 15 minutes
 make anil            # make engine, then dist/anil.zip, without the game
 make anil DEV=1      # dist/anil-dev.zip, with ports/anil/game/: never share it
 make test            # lint, then every component's tests
-make tools           # reverse-engineering tools (AGENTS.md); Linux x64
+make tools           # reverse-engineering tools (AGENTS.md), the emulator; Linux x64
 make clean           # delete dist/ and .work/
 ```
 
@@ -80,7 +81,11 @@ settings in `engine/build/lib.sh`. Logs are in `.work/engine/logs/`.
      and one commit per patch. Edit the files there, then
      `git diff > ports/<id>/patches/NNNN-name.patch`. A patch that doesn't
      match the game is skipped, and logged.
-5. Add tests in `ports/<id>/test/`, then measure the change on the console.
+5. Add tests in `ports/<id>/test/`. Play the game without and with the change
+   in the emulator, where it has a bed for the game's framework
+   (`engine/test/emulator/README.md`), to check it changes nothing else.
+   Then measure it on the console: the emulator's timings aren't the
+   console's.
 
 ## Tests
 

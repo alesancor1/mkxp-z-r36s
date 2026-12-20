@@ -5,7 +5,7 @@
 #   make <port>          make engine, then dist/<port>.zip: ports/<port>/ without the game
 #   make <port> DEV=1    the same with your copy of the game, from ports/<port>/game/
 #   make test            lint, then the tests of the engine, the ports and CI
-#   make tools           the reverse-engineering tools agents use, in .tools/
+#   make tools           the reverse-engineering tools agents use, in .tools/, and the emulator
 #   make clean           delete dist/ and .work/
 
 BUILD_IMAGE ?= mkxp-z-r36s-build:$(shell sha256sum engine/build/Dockerfile | cut -c1-12)

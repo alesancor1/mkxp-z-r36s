@@ -41,7 +41,8 @@ fix and patch on what you found:
   prepended only if the methods it expects exist (otherwise it logs that it
   was skipped).
 - Before trusting a fix, run the game's real code without and with it over
-  the same input (stub RGSS classes) and compare the state every frame.
+  the same input (in the emulator, or with stub RGSS classes) and compare
+  the state every frame.
 - `engine/runtime/preload.rb` runs before the game's scripts. Prepending to a
   method there recurses forever if the game later aliases it
   (`alias old update`): `Graphics.update` is alias-chained for that reason.
@@ -58,6 +59,6 @@ fix and patch on what you found:
   changes to it won't be in the release changelogs. If the engine folder is built from it,
   add it to `ENGINE_INPUTS` in the `Makefile` too.
 - The console is the only test platform, and agents can't reach it. Check
-  what you can (`make test`, `needs:` in
+  what you can (`make test`, the emulator, `needs:` in
   `.work/engine/out/BUILDINFO.txt`), then ask the user to install the
   `DEV=1` zip and send back the port's `logs/`.

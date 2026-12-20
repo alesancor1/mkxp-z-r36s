@@ -6,6 +6,8 @@
 #   ghidra   Ghidra, REA's engine for native code (Game.exe, DLLs)
 #   rea      REA (rea-agents): its CLI, MCP server and skill; the package locks
 #            its own dependencies (npm-shrinkwrap.json)
+# and the Docker image of the emulator, which plays a port's game on this
+# machine (engine/test/emulator/README.md).
 # REA's skill is copied into .claude/skills/, and its MCP server registered
 # with Claude Code for this folder only (local scope, as REA's installation
 # guide says for one project). Changing a pin here reinstalls that tool.
@@ -44,6 +46,16 @@ install_archive() {   # <name> <url> <sha256>: its one top folder becomes .tools
     echo "$sha" > "$dir/.installed"
     rm -rf "$tmp"
 }
+
+log "The emulator's image"
+command -v docker > /dev/null || die "make tools needs docker"
+EMULATOR="mkxp-z-r36s-emulator:$(sha256sum engine/test/emulator/Dockerfile | cut -c1-12)"
+if docker image inspect "$EMULATOR" > /dev/null 2>&1; then
+    note "$EMULATOR, built"
+else
+    docker build -q -t "$EMULATOR" engine/test/emulator > /dev/null || die "the emulator's image did not build"
+    note "$EMULATOR, from engine/test/emulator/Dockerfile"
+fi
 
 log "Reverse-engineering tools in .tools/"
 install_archive node "${NODE[@]}"
