@@ -52,6 +52,16 @@ class ProfilerTest < Minitest::Test
     assert_equal :gauges, update_gauges
   end
 
+  def test_methods_without_arguments_are_timed_by_wrappers_without_them
+    R36S::Profiler.time.delete(:tilemap)
+    TilemapRenderer.new.update
+    assert R36S::Profiler.time.key?(:tilemap)
+    wrapper = TilemapRenderer.instance_method(:update)
+    refute_equal TilemapRenderer, wrapper.owner
+    assert_equal 0, wrapper.arity
+    assert_equal(-1, Scene_Map.instance_method(:updateSpritesets).arity)
+  end
+
   # The profile's parts, then the port's; those the game lacks left out
   def test_parts_in_the_order_the_fixes_add_them
     assert_equal %i[interpreter maps player steps spritesets tilemap characters frame_update gauges],

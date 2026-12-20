@@ -26,13 +26,26 @@ module R36S
       end
 
       # Time every call of +meth+ in +owner+ (a class or a singleton class)
-      # under +label+.
+      # under +label+. A method that takes no arguments, as most updates,
+      # gets a wrapper that takes none either: one that takes any allocates
+      # an Array and a Hash on each call, which, on the hundred or so events
+      # and sprites timed each frame, slowed the frame it measured.
       def wrap(owner, meth, label)
         return false unless owner.method_defined?(meth) || owner.private_method_defined?(meth)
         label(label)
         private_method = owner.private_method_defined?(meth)
-        mod = Module.new do
-          define_method(meth) do |*args, **kwargs, &block|
+        mod = Module.new
+        if owner.instance_method(meth).arity == 0
+          mod.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+            def #{meth}
+              start = ::R36S::Profiler.now
+              super
+            ensure
+              ::R36S::Profiler.time[#{label.inspect}] += ::R36S::Profiler.now - start
+            end
+          RUBY
+        else
+          mod.send(:define_method, meth) do |*args, **kwargs, &block|
             start = Profiler.now
             begin
               super(*args, **kwargs, &block)
@@ -40,8 +53,8 @@ module R36S
               Profiler.time[label] += Profiler.now - start
             end
           end
-          private meth if private_method
         end
+        mod.send(:private, meth) if private_method
         owner.prepend(mod)
         true
       end
