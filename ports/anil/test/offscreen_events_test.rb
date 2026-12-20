@@ -29,9 +29,26 @@ class Game_Event
   end
 end
 
+# Sprite_Character, with updates that count: the fix must stand down, its
+# methods not the plugins'; OffscreenSprites is then tried on it.
+class Sprite_Character
+  attr_accessor :updates, :steps
+
+  def initialize(character)
+    @character = character
+    @ombrelist = []
+    @updates = 0
+  end
+
+  def update
+    @updates += 1
+  end
+end
+
 TestPort.load(["ports/anil/fixes/30_offscreen_events.rb"])
 LOG = TestPort.capture { R36S.apply_fixes }
 Game_Event.prepend(R36S::OffscreenEvents)
+Sprite_Character.prepend(R36S::OffscreenSprites)
 
 class OffscreenEventsFixTest < Minitest::Test
   def setup
@@ -68,5 +85,47 @@ class OffscreenEventsFixTest < Minitest::Test
     @event.on_screen = false
     assert_equal false, @event.should_update?(true)
     assert @event.updated_last_frame
+  end
+end
+
+class OffscreenSpritesFixTest < Minitest::Test
+  def setup
+    @event = Game_Event.new
+    @event.on_screen = true
+    @event.update
+    @sprite = Sprite_Character.new(@event)
+  end
+
+  def test_stands_down_unless_the_methods_are_the_plugins
+    assert_match(/off-screen sprites fix skipped/, LOG)
+  end
+
+  def test_a_paused_event_s_sprite_updates_once_then_waits
+    @event.on_screen = false
+    @event.update
+    3.times { @sprite.update }
+    assert_equal 1, @sprite.updates
+    @event.on_screen = true
+    @event.update
+    @sprite.update
+    assert_equal 2, @sprite.updates
+  end
+
+  def test_footprints_and_dynamic_shadows_keep_it_updating
+    @event.on_screen = false
+    @event.update
+    @sprite.update
+    @sprite.steps = [:footprint]
+    @sprite.update
+    @sprite.steps = []
+    @sprite.instance_variable_get(:@ombrelist) << :shadow
+    @sprite.update
+    assert_equal 3, @sprite.updates
+  end
+
+  def test_the_player_s_sprite_always_updates
+    sprite = Sprite_Character.new(Object.new)
+    3.times { sprite.update }
+    assert_equal 3, sprite.updates
   end
 end
