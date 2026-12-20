@@ -6,6 +6,7 @@
 #
 #   performance    CPU and GPU at full speed until the game quits
 #   zram <MB>      that much compressed swap until the game quits
+#   menu_image <file>  the game's <file> (in game/) as its picture in Ports
 #   play           the game in game/; SELECT+START quits
 #
 # controls.txt in the port folder sets what each button does: the first start
@@ -102,6 +103,19 @@ run_engine() {   # [<VAR=value>...]: extra environment, e.g. ALSOFT_DRIVERS=null
     GAME=$!
     [ -f debug ] && { sample "$GAME" & }
     wait "$GAME"
+}
+
+menu_image() {   # <file in game/>: EmulationStation shows images/<launcher>-image.png
+    # ArkOS's EmulationStation shows /roms/ports/images/<launcher name>-image.png
+    # (or .jpg) for a port with no image of its own in gamelist.xml. The
+    # picture comes from the player's game, so no zip carries it, and one
+    # already there, the player's own, stays.
+    local images name
+    images="$(dirname "$(readlink -f "$0")")/images" name=$(basename "$0" .sh)
+    [ -f "game/$1" ] || return 0
+    [ -f "$images/$name-image.png" ] || [ -f "$images/$name-image.jpg" ] && return 0
+    mkdir -p "$images" && cp "game/$1" "$images/$name-image.png" \
+        && echo "menu image: $images/$name-image.png, from game/$1" >> "$LOG"
 }
 
 play() {

@@ -27,6 +27,9 @@ names, and put the new folder's name in the launcher's `source` line.
   The first start creates it, and updates keep your edits.
 - Large games: uncomment `zram 512` in `ports/mkxp-z.sh` for 512 MB of
   compressed swap.
+- A picture in Ports: put it in `ports/images/mkxp-z-image.png` (named after
+  the launcher), or add `menu_image <file in game/>` to `ports/mkxp-z.sh`
+  before `play` to copy one from the game the first time it starts.
 - Ruby fixes: `.rb` files in `ports/mkxp-z/r36s/fixes/` load in name order
   once the game's scripts have loaded. For Pokémon Essentials v21 games, copy
   `ports/mkxp-z/r36s/optional/essentials-v21/*.rb` there.
