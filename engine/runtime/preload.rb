@@ -20,23 +20,36 @@ module R36S
 
   # A checksum of the instructions owner's own meth compiles to (beneath any
   # module prepended to owner), without file names or line numbers: the same
-  # source gives the same checksum in any game. A fix that replaces some of a
-  # method's work checks with it that the game left the method as the fix
-  # expects. nil if owner doesn't define meth itself. strings: false leaves
-  # the text of string literals out, for a method games translate.
+  # source gives the same checksum in any game, before and after the method
+  # first runs. A fix that replaces some of a method's work checks with it
+  # that the game left the method as the fix expects. nil if owner doesn't
+  # define meth itself. strings: false leaves the text of string literals
+  # out, for a method games translate.
   def self.instructions_crc(owner, meth, strings: true)
     return nil unless owner.method_defined?(meth) || owner.private_method_defined?(meth)
     m = owner.instance_method(meth)
     m = m.super_method while m && m.owner != owner
     iseq = m && RubyVM::InstructionSequence.of(m)
-    return nil unless iseq
+    iseq && iseq_crc(iseq, strings)
+  end
+
+  # The same checksum for a block or proc, such as an event handler
+  def self.proc_crc(block, strings: true)
+    iseq = RubyVM::InstructionSequence.of(block)
+    iseq && iseq_crc(iseq, strings)
+  end
+
+  def self.iseq_crc(iseq, strings)
     require "zlib" unless defined?(Zlib)   # mkxp-z loads it before any script
     text = iseq.disasm.lines.map do |line|
       line = line.sub(/^((?:\| )*== disasm: #<ISeq:[^@]*)@.*$/, '\1>').sub(/\s*\(\s*\d+\)(\[[A-Za-z]+\])?\s*$/, "").rstrip
+      # Ruby names the method a super call goes to once the call has run
+      line = line.sub(/(invokesuper\s+<calldata!)mid:[^,]*, /, '\1')
       strings ? line : line.gsub(/"(?:[^"\\]|\\.)*"/, '""')
     end
     Zlib.crc32(text.join("\n"))
   end
+  private_class_method :iseq_crc
 
   # The profiler (a "profile" file in the port folder) times the frame and
   # the map scene; fixes add their game's parts of the scene with
