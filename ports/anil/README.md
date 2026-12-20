@@ -75,17 +75,12 @@ start the game again: `x = BACK`, for example, opens the menu with X.
     every frame while a trainer can see you.
   - Pokémon Centres: no online counter (Cable Club, Mystery Gift: they need
     the internet), furniture in its place.
-  - Cerulean Cave: a Wobbuffet heals your Pokémon where Nurse Joy does, and
-    stays when she leaves.
   - Typing (names; searching the Bag, Pokédex and PC; mail): always on the
     game's own on-screen keyboard, its "Cursor" text entry, since everything
     else waits for a real keyboard. The option is gone from Options. D-pad
     and A choose, B deletes, X goes to OK. B in an empty box leaves it,
     except in names. Texts other than names hold the 14 characters that
     keyboard shows.
-- Patches in `ports/anil/r36s/patches/`, to the game's plugins:
-  - Advanced AI off: trainers use Pokémon Essentials' standard AI.
-  - Randomizer: 30% of random moves share a type with the Pokémon, not 15%.
 - 512 MB of compressed swap while playing, set in `ports/Pokemon Anil.sh`.
 
 ## Known issues
@@ -98,8 +93,8 @@ start the game again: `x = BACK`, for example, opens the menu with X.
 
 ## Build
 
-The port is `ports/anil/` in the repository: its launcher, settings, fixes
-and patches, plus the fixes in `engine/profiles/essentials-v21/`. The
+The port is `ports/anil/` in the repository: its launcher, settings and
+fixes, plus the fixes in `engine/profiles/essentials-v21/`. The
 repository's `CONTRIBUTING.md` explains how to build it.
 
 ## Licences
