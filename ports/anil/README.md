@@ -48,6 +48,10 @@ start the game again: `x = BACK`, for example, opens the menu with X.
   - Map animations (grass rustling, dust, emotes): made with the sprites they
     show, not 16 each, and kept in place each frame without throwaway
     objects, so tall grass doesn't slow the game down.
+  - Tall grass: stepping into it or out of it no longer reads the
+    character's graphic from the SD card again (the following Pokémon's did
+    on every such step), and the copy of the graphic with the feet hidden is
+    made once for each graphic, instead of on every step into the grass.
   - Game data (terrain, map details, Pokémon): looked up directly, instead
     of each of the map's hundreds of lookups a frame first building a list
     to check its argument against.
