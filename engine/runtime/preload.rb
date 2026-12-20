@@ -101,3 +101,20 @@ class << Graphics
     r36s_update_before_fixes(*args)
   end
 end
+
+# The battery's state, read again at most every 5 seconds. Games ask on every
+# frame (Pokémon Essentials, to warn when it is low), and each answer reads
+# files in /sys/class/power_supply.
+if defined?(System) && System.respond_to?(:power_state)
+  class << System
+    alias_method :r36s_power_state, :power_state
+
+    def power_state(*args)
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return @r36s_power_state if @r36s_power_state && args.empty? && now - @r36s_power_state_at < 5
+      state = r36s_power_state(*args)
+      @r36s_power_state, @r36s_power_state_at = state, now if args.empty?
+      state
+    end
+  end
+end
