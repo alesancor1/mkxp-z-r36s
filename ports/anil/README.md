@@ -51,6 +51,9 @@ start the game again: `x = BACK`, for example, opens the menu with X.
   - Game data (terrain, map details, Pokémon): looked up directly, instead
     of each of the map's hundreds of lookups a frame first building a list
     to check its argument against.
+  - Fewer throwaway objects each frame, so the game stops less often to
+    clear them away (the short pauses while walking): the 150 empty picture
+    slots make none.
   - Off-screen characters: as Pokémon Essentials intends, people and
     Pokémon more than two tiles off screen pause until you come near
     (the game kept every one of them moving), which saves most of each
