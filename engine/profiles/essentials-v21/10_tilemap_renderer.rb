@@ -15,8 +15,9 @@
 #   moved along one axis. Now, when nothing they come from has changed (the
 #   maps on screen, their tile data, the tone and color, the viewport, the
 #   bridge state), only the tiles that came into view are read; the others
-#   that are shown are moved along the axes the screen moved on, and the
-#   animated ones animated. Any write to any Table counts as a change to the
+#   that are shown are moved along the axes the screen moved on, all by the
+#   same amount and in one call to the engine (Sprite.r36s_offset_all, patch
+#   0012), and the animated ones animated. Any write to any Table counts as a change to the
 #   tile data. This part needs the renderer's update, check_if_screen_moved
 #   and tile placement as Essentials v21.1 ships them, which their compiled
 #   instructions show.
@@ -134,13 +135,12 @@ module R36S
       shift_x += @tile_offset_x
       shift_y += @tile_offset_y
       animate = @autotiles.changed
-      move_x = shift_x != 0 || @pixel_offset_x != pixel_x
-      move_y = shift_y != 0 || @pixel_offset_y != pixel_y
       @r36s_maps = []
       ranges = $map_factory.maps.map { |map| [map, r36s_range(map)] }
-      r36s_animate(animate) if animate || shift_x != 0 || shift_y != 0
-      r36s_move(shift_x, shift_y, move_x, move_y) if move_x || move_y
-      r36s_wrapped(ranges, shift_x, shift_y) if shift_x != 0 || shift_y != 0
+      places = r36s_places(shift_x, shift_y) if shift_x != 0 || shift_y != 0
+      r36s_animate(animate) if animate || places
+      r36s_move(shift_x, shift_y, pixel_x, pixel_y, places)
+      r36s_wrapped(ranges, places) if places
       @need_refresh = false
       @autotiles.changed = false
     end
@@ -162,56 +162,50 @@ module R36S
       tiles.pop(tiles.size - kept) if kept < tiles.size
     end
 
-    # The shown tiles' new places: those that stay on screen moved by the
-    # screen's movement, as refresh_tile_coordinates and refresh_tile_z place
-    # them (on the axes that moved); those that went round to the other edge
-    # out of the list.
-    def r36s_move(shift_x, shift_y, move_x, move_y)
-      tiles = @r36s_shown
-      cols = @r36s_shown_i
-      rows = @r36s_shown_j
-      width = TilemapRenderer::DISPLAY_TILE_WIDTH
-      height = TilemapRenderer::DISPLAY_TILE_HEIGHT
-      source_height = TilemapRenderer::SOURCE_TILE_HEIGHT
-      pixel_x = @pixel_offset_x
-      pixel_y = @pixel_offset_y
-      bridge = $PokemonGlobal.bridge > 0
-      kept = 0
-      k = 0
-      while k < tiles.size
-        tile = tiles[k]
-        i = cols[k] - shift_x
-        j = rows[k] - shift_y
-        k += 1
-        next if tile.need_refresh
-        tile.x = (i * width) - pixel_x if move_x
-        tile.y = (j * height) - pixel_y if move_y
-        # A shown tile's z depends on its row only if it has a priority, is
-        # no reflection and no bridge in use (a bridge change takes a full
-        # update)
-        if shift_y != 0
-          priority = tile.priority
-          unless priority == 0 || tile.shows_reflection || (bridge && tile.bridge)
-            tile.z = (j * source_height) + (priority * source_height) + source_height + 1
+    # The shown tiles' new places. Those that stay on screen move with it,
+    # all by the same amount, as refresh_tile_coordinates places them (x is
+    # the column times the tile width, less @pixel_offset_x), and those whose
+    # z depends on their row (refresh_tile_z) by the rows it moved. Those
+    # check_if_screen_moved took round to the other edge, at places, leave
+    # the sets (identity hashes, tile => true), for r36s_wrapped to read
+    # again.
+    def r36s_move(shift_x, shift_y, pixel_x, pixel_y, places)
+      if places
+        k = 0
+        while k < places.size
+          @tiles[places[k]][places[k + 1]].each do |tile|
+            @r36s_shown.delete(tile)
+            @r36s_rowz.delete(tile)
           end
+          k += 2
         end
-        tiles[kept] = tile
-        cols[kept] = i
-        rows[kept] = j
-        kept += 1
       end
-      [tiles, cols, rows].each { |list| list.pop(list.size - kept) } if kept < tiles.size
+      dx = pixel_x - @pixel_offset_x - (shift_x * TilemapRenderer::DISPLAY_TILE_WIDTH)
+      dy = pixel_y - @pixel_offset_y - (shift_y * TilemapRenderer::DISPLAY_TILE_HEIGHT)
+      r36s_offset(@r36s_shown.keys, dx, dy, 0) if dx != 0 || dy != 0
+      r36s_offset(@r36s_rowz.keys, 0, 0, -shift_y * TilemapRenderer::SOURCE_TILE_HEIGHT) if shift_y != 0
     end
 
-    # The tile sprites check_if_screen_moved took round to the other edge,
-    # as update leaves them: refreshed from each map under them, in turn, or
-    # cleared if none is.
-    def r36s_wrapped(ranges, shift_x, shift_y)
+    # Moves each sprite in sprites by dx, dy and dz: in one call to the engine
+    # where it has Sprite.r36s_offset_all (patch 0012)
+    def r36s_offset(sprites, dx, dy, dz)
+      return Sprite.r36s_offset_all(sprites, dx, dy, dz) if Sprite.respond_to?(:r36s_offset_all)
+
+      sprites.each do |sprite|
+        sprite.x += dx if dx != 0
+        sprite.y += dy if dy != 0
+        sprite.z += dz if dz != 0
+      end
+    end
+
+    # Where the tile sprites check_if_screen_moved took round to the other
+    # edge are in @tiles, as i, j, i, j...
+    def r36s_places(shift_x, shift_y)
       count_x = @tiles_horizontal_count
       count_y = @tiles_vertical_count
       wrapped_cols = r36s_wrapped_range(shift_x, count_x)
       wrapped_rows = r36s_wrapped_range(shift_y, count_y)
-      places = []   # i, j, i, j...
+      places = []
       wrapped_cols&.each { |i| count_y.times { |j| places << i << j } }
       if wrapped_rows
         count_x.times do |i|
@@ -219,6 +213,13 @@ module R36S
           wrapped_rows.each { |j| places << i << j }
         end
       end
+      places
+    end
+
+    # The tile sprites check_if_screen_moved took round to the other edge,
+    # as update leaves them: refreshed from each map under them, in turn, or
+    # cleared if none is.
+    def r36s_wrapped(ranges, places)
       covered = {}.compare_by_identity
       ranges.each do |map, range|
         next unless range
@@ -251,7 +252,7 @@ module R36S
         k += 2
         coord = @tiles[i][j]
         if covered.key?(coord)
-          coord.each { |tile| r36s_list(tile, i, j) }
+          coord.each { |tile| r36s_list(tile) }
         else
           coord.each do |tile|
             tile.set_bitmap("", 0, false, false, 0, nil)
@@ -340,9 +341,8 @@ module R36S
       @r36s_writes = writes
       @r36s_maps = []
       @r36s_cache = {}.compare_by_identity
-      @r36s_shown = []
-      @r36s_shown_i = []
-      @r36s_shown_j = []
+      @r36s_shown = {}.compare_by_identity
+      @r36s_rowz = {}.compare_by_identity
       @r36s_animated = []
       seen = {}.compare_by_identity
       $map_factory.maps.each do |map|
@@ -355,18 +355,21 @@ module R36S
             coord = col[j]
             next if seen.key?(coord)
             seen[coord] = true
-            coord.each { |tile| r36s_list(tile, i, j) }
+            coord.each { |tile| r36s_list(tile) }
           end
         end
       end
     end
 
-    # Lists tile, at i, j in @tiles, if shown or animated
-    def r36s_list(tile, i, j)
+    # Lists tile if shown or animated, and if shown with a z that depends on
+    # its row (refresh_tile_z): with a priority, no reflection, and no bridge
+    # in use (a change of the bridge state takes a full update)
+    def r36s_list(tile)
       if tile.visible
-        @r36s_shown << tile
-        @r36s_shown_i << i
-        @r36s_shown_j << j
+        @r36s_shown[tile] = true
+        unless tile.priority == 0 || tile.shows_reflection || (tile.bridge && $PokemonGlobal.bridge > 0)
+          @r36s_rowz[tile] = true
+        end
       end
       @r36s_animated << tile if tile.animated
     end
@@ -418,7 +421,7 @@ if defined?(TilemapRenderer) &&
     R36S.log("tilemap scrolling fix skipped: #{stock.join(', ')} not as in Essentials v21.1")
   elsif TilemapRenderer.instance_method(:update).owner != TilemapRenderer || !only_fixed ||
         TilemapRenderer::ZOOM_X != 1 || TilemapRenderer::ZOOM_Y != 1 || !defined?(Table) ||
-        !tile_sprite || !redefined.call(tile_sprite, :x=, :y=, :z=, :visible).empty?
+        !tile_sprite || !redefined.call(tile_sprite, :x, :y, :z, :x=, :y=, :z=, :visible).empty?
     R36S.log("tilemap scrolling fix skipped: the map is zoomed, or its methods are wrapped")
   else
     scroll = R36S::TilemapRendererScroll
