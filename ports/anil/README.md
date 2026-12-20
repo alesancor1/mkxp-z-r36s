@@ -57,11 +57,15 @@ start the game again: `x = BACK`, for example, opens the menu with X.
     to check its argument against.
   - Fewer throwaway objects each frame, so the game stops less often to
     clear them away (the short pauses while walking): the 150 empty picture
-    slots make none.
+    slots and the screen checks of people standing still make none.
   - Off-screen characters: as Pokémon Essentials intends, people and
     Pokémon more than two tiles off screen pause until you come near
     (the game kept every one of them moving), which saves most of each
     frame in towns.
+  - Characters near the screen: updated in one step instead of through
+    five of the game's scripts in turn, and hidden ones (exit arrows,
+    invisible walls) leave their hidden sprite and shadow alone, which
+    keeps the busier corners of towns smooth.
   - Character sprites and shadows: properties already set aren't set again
     each frame, and shadow checks don't rebuild their name patterns.
   - Trainer bars: repainted only when their darkness changes, instead of on
