@@ -11,6 +11,9 @@ Port of Pokémon Añil 4.1.1 by LBDS (Pokémon Essentials v21.1) to the R36S.
 2. Copy the game (the folder with `Game.ini`) into `ports/anil/game/`.
 3. Restart EmulationStation and start **Pokemon Anil** from Ports.
 
+The first start puts the game's logo in `ports/images/Pokemon Anil-image.png`,
+which Ports shows from then on. Your own picture there stays.
+
 Saves are kept in `/home/ark/.local/share/Pokemon Anil/`, outside the port
 folder, so updating the port keeps them. To update, delete
 `ports/anil/r36s/` before copying the new `ports/` folder: fixes an older
