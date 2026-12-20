@@ -57,7 +57,8 @@ start the game again: `x = BACK`, for example, opens the menu with X.
     to check its argument against.
   - Fewer throwaway objects each frame, so the game stops less often to
     clear them away (the short pauses while walking): the 150 empty picture
-    slots and the screen checks of people standing still make none.
+    slots, the turbo's clock at normal speed, and the screen checks of
+    people standing still make none.
   - Off-screen characters: as Pokémon Essentials intends, people and
     Pokémon more than two tiles off screen pause until you come near
     (the game kept every one of them moving), which saves most of each
