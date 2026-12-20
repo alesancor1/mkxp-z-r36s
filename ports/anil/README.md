@@ -45,6 +45,9 @@ start the game again: `x = BACK`, for example, opens the menu with X.
   cut off, in `ports/anil/mkxp.json`.
 - Fixes in `ports/anil/r36s/fixes/`:
   - Tilemap: skips redundant per-frame tile updates while scrolling.
+  - Map animations (grass rustling, dust, emotes): made with the sprites they
+    show, not 16 each, and kept in place each frame without throwaway
+    objects, so tall grass doesn't slow the game down.
   - Game data (terrain, map details, Pokémon): looked up directly, instead
     of each of the map's hundreds of lookups a frame first building a list
     to check its argument against.

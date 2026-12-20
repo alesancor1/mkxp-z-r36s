@@ -9,9 +9,10 @@
 #   followers     Game_FollowerFactory#update
 #   steps         the handlers run when a character ends a step, in events
 #                 or player, whichever took it
-#   spritesets    Scene_Map#updateSpritesets, with the four below
+#   spritesets    Scene_Map#updateSpritesets, with the five below
 #   tilemap       TilemapRenderer#update
 #   characters    Sprite_Character#update, the player's sprite included
+#   animations    AnimationSprite#update: grass rustling, dust, emotes
 #   global        Spriteset_Global#update: the player's and followers' sprites
 #   frame_update  the :on_frame_update handlers
 module R36S
@@ -30,6 +31,7 @@ R36S.profile do |p|
   p.wrap(Scene_Map, :updateSpritesets, :spritesets) if defined?(Scene_Map)
   p.wrap(TilemapRenderer, :update, :tilemap) if defined?(TilemapRenderer)
   p.wrap(Sprite_Character, :update, :characters) if defined?(Sprite_Character)
+  p.wrap(AnimationSprite, :update, :animations) if defined?(AnimationSprite)
   p.wrap(Spriteset_Global, :update, :global) if defined?(Spriteset_Global)
   p.label(:frame_update)
   if defined?(EventHandlers) && EventHandlers.respond_to?(:trigger)
