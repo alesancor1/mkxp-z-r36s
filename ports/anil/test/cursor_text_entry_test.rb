@@ -118,8 +118,28 @@ def pb_message_free_text_with_on_input(message, _currenttext, _passwordbox, _max
   :waits_for_enter
 end
 
+# The Cable Club's screen: its message box, and a room code prompt that reads
+# a real keyboard
+MessageBox = Struct.new(:text, :visible, :letterbyletter)
+
+class CableClub_Scene
+  attr_reader :sprites
+
+  def initialize
+    @sprites = { "messagebox" => MessageBox.new("Conectando...", false, true) }
+    @dots_message = "Conectando"
+  end
+
+  def pbEnterText(helptext, _starttext, _passwordbox, _maxlength, _regex_check = nil)
+    SCREENS << [:keyboard_box, helptext]
+    :waits_for_enter
+  end
+end
+
 TestPort.load(["ports/anil/fixes/70_cursor_text_entry.rb"])
 LOG = TestPort.capture { R36S.apply_fixes }
+# As in the game, where the prompt is the one the fix knows
+CableClub_Scene.prepend(R36S::CursorTextEntry::RoomCode)
 
 class CursorTextEntryFixTest < Minitest::Test
   def setup
@@ -130,6 +150,11 @@ class CursorTextEntryFixTest < Minitest::Test
 
   def search(text = "")
     pb_message_free_text_with_on_input("¿Qué objeto deseas buscar?", text, false, 32, 240, ->(_text, _char = "") {})
+  end
+
+  def room_code(text = "")
+    @club = CableClub_Scene.new
+    @club.pbEnterText("Código de la sala:", text, false, 8, /[0-9]/)
   end
 
   def test_applied
@@ -185,6 +210,30 @@ class CursorTextEntryFixTest < Minitest::Test
     Input.press(Input::BACK, Input::BACK, Input::BACK)
     assert_equal "AB", search("AB")
     assert_equal %i[cancel cancel cancel cancel], SOUNDS
+  end
+
+  def test_the_room_code_only_where_its_prompt_is_the_game_s
+    assert_match(/room code fix skipped: CableClub_Scene#pbEnterText differs/, LOG)
+  end
+
+  def test_the_room_code_opens_the_cursor_keyboard
+    Input.press("1", "2", "3", "4", "5", "6", "7", "8", Input::USE)
+    assert_equal "12345678", room_code
+    assert_equal [[:cursor, "Código de la sala:", 0, 8, ""]], SCREENS
+    box = @club.sprites["messagebox"]
+    assert_equal ["Código de la sala:", true, false], [box.text, box.visible, box.letterbyletter]
+    assert_nil @club.instance_variable_get(:@dots_message)
+  end
+
+  def test_the_room_code_keeps_only_digits
+    Input.press("1", "a", "2", "-", Input::USE)
+    assert_equal "12", room_code
+  end
+
+  def test_b_leaves_the_room_code_without_one
+    Input.press(*[Input::BACK] * 4)
+    assert_equal "", room_code("123")
+    assert_equal %i[cancel] * 4, SOUNDS
   end
 
   def test_names_keep_b_for_deleting

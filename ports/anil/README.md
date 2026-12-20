@@ -73,12 +73,13 @@ start the game again: `x = BACK`, for example, opens the menu with X.
     each frame, and shadow checks don't rebuild their name patterns.
   - Trainer bars: repainted only when their darkness changes, instead of on
     every frame while a trainer can see you.
-  - Typing (names; searching the Bag, Pokédex and PC; mail): always on the
-    game's own on-screen keyboard, its "Cursor" text entry, since everything
-    else waits for a real keyboard. The option is gone from Options. D-pad
-    and A choose, B deletes, X goes to OK. B in an empty box leaves it,
-    except in names. Texts other than names hold the 14 characters that
-    keyboard shows.
+  - Typing (names; searching the Bag, Pokédex and PC; mail; the Cable
+    Club's room code): always on the game's own on-screen keyboard, its
+    "Cursor" text entry, since everything else waits for a real keyboard.
+    The option is gone from Options. D-pad and A choose, B deletes, X goes
+    to OK. B in an empty box leaves it, except in names. Texts other than
+    names hold the 14 characters that keyboard shows, the room code its 8
+    digits.
 - 512 MB of compressed swap while playing, set in `ports/Pokemon Anil.sh`.
 
 ## Known issues
