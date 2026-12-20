@@ -47,7 +47,9 @@ start the game again: `x = BACK`, for example, opens the menu with X.
   - Tilemap: skips redundant per-frame tile updates while scrolling.
   - Map animations (grass rustling, dust, emotes): made with the sprites they
     show, not 16 each, and kept in place each frame without throwaway
-    objects, so tall grass doesn't slow the game down.
+    objects, so tall grass doesn't slow the game down. Each step in tall
+    grass plays the rustle once: the game played the same one twice, one
+    over the other.
   - Tall grass: stepping into it or out of it no longer reads the
     character's graphic from the SD card again (the following Pokémon's did
     on every such step), and the copy of the graphic with the feet hidden is
