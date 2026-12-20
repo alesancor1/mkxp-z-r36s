@@ -1,0 +1,72 @@
+Move a list of sprites by the same amount with one call.
+
+Pokémon Essentials draws the map with one sprite per tile and layer, and
+on each frame the screen scrolls it moves the few hundred that are shown
+by the same amount, one setter call from Ruby each. Sprite.r36s_offset_all
+(sprites, dx, dy, dz = 0) does what sprite.x += dx, sprite.y += dy and
+sprite.z += dz would to each Sprite in the Array sprites, through the same
+setters, under one graphics lock. Every element is checked first, so one
+that isn't a Sprite raises a TypeError with nothing moved.
+
+The essentials-v21 tilemap fix moves the shown tiles with it. In an
+emulator of the R36S, moving them took 0.4 to 0.6 ms of each frame
+instead of 2.4 to 2.5 while walking or running, and the map scene 13.2 ms
+a frame walking instead of 15.3, 16.6 running instead of 19.2.
+
+diff --git a/binding/sprite-binding.cpp b/binding/sprite-binding.cpp
+index 096464e..9b40b46 100644
+--- a/binding/sprite-binding.cpp
++++ b/binding/sprite-binding.cpp
+@@ -108,6 +108,43 @@ RB_METHOD_GUARD(spriteHeight) {
+ }
+ RB_METHOD_GUARD_END
+ 
++/* Sprite.r36s_offset_all(sprites, dx, dy, dz = 0): moves each Sprite in the
++ * Array sprites as sprite.x += dx, sprite.y += dy and sprite.z += dz would,
++ * through the same setters, in one call. Pokemon Essentials' map renderer
++ * moves hundreds of tile sprites by the same amount on each frame the screen
++ * scrolls, one setter call from Ruby each. Every element is checked before
++ * any is moved, so a wrong one raises with nothing changed. */
++RB_METHOD_GUARD(spriteR36sOffsetAll) {
++    RB_UNUSED_PARAM;
++
++    VALUE list;
++    int dx, dy, dz = 0;
++    rb_get_args(argc, argv, "oii|i", &list, &dx, &dy, &dz RB_ARG_END);
++    Check_Type(list, T_ARRAY);
++
++    long count = RARRAY_LEN(list);
++    for (long i = 0; i < count; ++i) {
++        VALUE obj = RARRAY_AREF(list, i);
++        if (!getPrivateDataCheck<Sprite>(obj, SpriteType))
++            raiseDisposedAccess(obj);
++    }
++
++    GFX_GUARD_EXC(
++        for (long i = 0; i < count; ++i) {
++            Sprite *s = getPrivateDataNoRaise<Sprite>(RARRAY_AREF(list, i));
++            if (dx != 0)
++                s->setX(s->getX() + dx);
++            if (dy != 0)
++                s->setY(s->getY() + dy);
++            if (dz != 0)
++                s->setZ(s->getZ() + dz);
++        }
++    )
++
++    return Qnil;
++}
++RB_METHOD_GUARD_END
++
+ void spriteBindingInit() {
+     VALUE klass = rb_define_class("Sprite", rb_cObject);
+ #if RAPI_FULL > 187
+@@ -140,6 +177,8 @@ void spriteBindingInit() {
+     
+     _rb_define_method(klass, "width", spriteWidth);
+     _rb_define_method(klass, "height", spriteHeight);
++
++    rb_define_singleton_method(klass, "r36s_offset_all", RUBY_METHOD_FUNC(spriteR36sOffsetAll), -1);
+     
+     INIT_PROP_BIND(Sprite, BushOpacity, "bush_opacity");
+     
