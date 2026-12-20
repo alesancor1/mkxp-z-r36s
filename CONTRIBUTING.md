@@ -65,6 +65,9 @@ settings in `engine/build/lib.sh`. Logs are in `.work/engine/logs/`.
    what is slow. It times the frame and the map scene; a fix adds the parts
    of the scene to time in its game with
    `R36S.profile { |p| p.wrap(Klass, :meth, :label) }`, as the profiles do.
+   Timing each call slows the frame, most where a method runs for every
+   event or sprite; the `fps` file instead gives only the engine's frame
+   stats, the frame rate players get.
    Reverse-engineer the game to find out why it is slow (see `AGENTS.md`).
 4. Change the game in one of two ways. The game's files are never modified:
    both apply in memory when the game starts.

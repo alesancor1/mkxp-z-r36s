@@ -35,7 +35,8 @@ Logs are in `ports/<game>/logs/`. Creating one of these empty files in
 
 | File | Effect |
 |---|---|
-| `profile` | Per-second frame timings in `logs/` |
+| `profile` | Per-second frame timings in `logs/` (timing them slows the game a little) |
+| `fps` | Only the frame rate and the time each frame takes, in `logs/mkxp-z.log`, without that slowdown |
 | `debug` | Verbose log, plus temperature, CPU and memory samples in `logs/perf.log` |
 | `no-zram` | No compressed swap |
 

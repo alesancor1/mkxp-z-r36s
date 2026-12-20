@@ -13,7 +13,9 @@
 # copies the port's defaults there from r36s/, and updates leave it alone.
 # Optional empty files there:
 #   debug             verbose SDL log + CPU/temperature/memory samples in logs/
-#   profile           per-second frame timings in logs/
+#   profile           per-second frame timings in logs/ (timing slows it a little)
+#   fps               only the engine's frame stats in logs/mkxp-z.log, which
+#                     cost next to nothing: the frame rate as players get it
 #   no-zram           no compressed swap
 #   no-text-batching  text drawn one call at a time, as before (slower menus)
 #   no-sprite-batching  sprites drawn one call each, as before (slower maps)
@@ -78,6 +80,7 @@ export RUBY_GC_HEAP_FREE_SLOTS=${RUBY_GC_HEAP_FREE_SLOTS:-100000}
 export RUBY_GC_MALLOC_LIMIT=${RUBY_GC_MALLOC_LIMIT:-33554432}
 [ -f debug ] && export MKXPZ_SDL_DEBUG=1
 [ -f profile ] && export MKXPZ_FRAME_STATS=1 R36S_PROFILE=1
+[ -f fps ] && export MKXPZ_FRAME_STATS=1
 [ -f controls.txt ] || cp r36s/controls.txt controls.txt 2>/dev/null
 [ -f controls.txt ] && export MKXPZ_CONTROLS="$PORT/controls.txt"
 [ -f no-text-batching ] && export MKXPZ_TEXT_BATCH=0

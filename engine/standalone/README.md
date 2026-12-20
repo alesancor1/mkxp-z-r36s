@@ -44,7 +44,8 @@ it starts:
 
 | File | Effect |
 |---|---|
-| `profile` | Per-second frame timings in `logs/mkxp-z.log` and `logs/profile.log` |
+| `profile` | Per-second frame timings in `logs/mkxp-z.log` and `logs/profile.log` (timing them slows the game a little) |
+| `fps` | Only the engine's frame stats in `logs/mkxp-z.log`: the frame rate without that slowdown |
 | `debug` | Verbose SDL log, plus CPU, temperature and memory samples in `logs/perf.log` |
 | `no-zram` | No compressed swap |
 | `no-text-batching` | Text drawn one piece at a time, as before: try it if text looks wrong (menus get slower) |
