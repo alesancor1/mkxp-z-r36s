@@ -18,7 +18,7 @@ engine/
 ports/
   build/             packaging, script decompiler, reverse-engineering tools, test/
   <id>/              one game: port.env, launcher.sh, mkxp.json, controls.txt,
-                     README.md, fixes/, patches/, test/
+                     README.md, fixes/, patches/, test/ (emulator/: scenarios)
     game/            your copy of the game, ignored by git
 .github/             CI: test and release workflows, and their script
 ```
@@ -82,10 +82,12 @@ settings in `engine/build/lib.sh`. Logs are in `.work/engine/logs/`.
      `git diff > ports/<id>/patches/NNNN-name.patch`. A patch that doesn't
      match the game is skipped, and logged.
 5. Add tests in `ports/<id>/test/`. Play the game without and with the change
-   in the emulator, where it has a bed for the game's framework
-   (`engine/test/emulator/README.md`), to check it changes nothing else.
-   Then measure it on the console: the emulator's timings aren't the
-   console's.
+   in the emulator, where it has a bed for the game's framework, to check it
+   changes nothing else: `engine/test/emulator/compare.sh <id> <scenario>
+   <fix.rb>` plays one of the port's scenarios, in `ports/<id>/test/emulator/`,
+   and says what differs (`engine/test/emulator/README.md`). Add a scenario
+   where the change matters and none plays. Then measure it on the console:
+   the emulator's timings aren't the console's.
 
 ## Tests
 

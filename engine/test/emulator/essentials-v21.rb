@@ -1,15 +1,20 @@
 # The emulator's bed for Pokémon Essentials v21 games (README.md here), loaded
-# after the port's fixes and before the probes; never shipped. Instead of the
-# title screen it starts a new game on BED_MAP (default: where the game
-# starts), puts the player on the map's longest straight row or column
-# (BED_AXIS=y) the player can walk, or the one through BED_AT=x,y, and
-# plays BED_PHASES: standing, walking
-# and running back and forth, on a virtual clock, so that every run sees the
-# same times. It writes to BED_OUT:
+# after the port's fixes, before a scenario's setup and the probes; never
+# shipped. Instead of the title screen it starts a new game on BED_MAP
+# (default: where the game starts), puts the player on the map's longest
+# straight row or column (BED_AXIS=y) the player can walk, or the one
+# through BED_AT=x,y, and plays BED_PHASES: standing, walking and running
+# back and forth, on a virtual clock, so that every run sees the same times.
+# It writes to BED_OUT:
 #   times.txt   ms per frame of the main map methods, per phase
 #               (BED_WRAPS=0 times none; tilemap only the map renderer)
 #   state.txt   BED_STATE=1: every sprite, each frame; 2: without where the
 #               hidden tiles are; 3: only the sprites shown
+#   events.txt  BED_EVENTS=1: the instance variables of the player, each
+#               event and each follower, each frame
+#   allocs.txt  BED_ALLOCS=1: the objects the game made a frame, by phase,
+#               without the bed's own; it times no method, since timing
+#               makes objects
 #   snapN.raw   BED_SNAP=30,60: the screen at those frames, RGBA, its width
 #               and height in snapN.size
 # BED_SETTILE=40 changes the tile next to the player at frame 40.
@@ -24,8 +29,15 @@ module R36SBed
   SNAPS = ENV.fetch("BED_SNAP", "").split(",").map { |s| Integer(s) }
   STATE = ENV.fetch("BED_STATE", "0")
   AXIS = ENV.fetch("BED_AXIS", "x")
+  ALONG_Y = AXIS == "y"
+  FORWARD, BACK = ALONG_Y ? [2, 8] : [6, 4]
   AT = ENV["BED_AT"]&.split(",")&.map { |n| Integer(n) }
   SETTILE = ENV["BED_SETTILE"] && Integer(ENV["BED_SETTILE"])
+  EVENTS = ENV["BED_EVENTS"] == "1"
+  ALLOCS = ENV["BED_ALLOCS"] == "1"
+  # 9:15 on 14 February 2025, the time of day when the virtual clock starts
+  DAY = Time.local(2025, 2, 14, 9, 15, 0)
+  SIMPLE = [Integer, Float, String, Symbol, TrueClass, FalseClass, NilClass].freeze
 
   @frame = 0
   @times = Hash.new(0.0)
@@ -33,6 +45,9 @@ module R36SBed
   @dir = 6
   @started = false
   @ticks = 0
+  @now = 1000.0
+  @allocs = {}
+  @alloc_mark = nil
 
   class << self
     attr_reader :frame
@@ -146,16 +161,16 @@ module R36SBed
     end
 
     # The direction the bed holds: back and forth along the line, while
-    # walking or running
+    # walking or running. The game asks for it during its frame, so it makes
+    # no objects, for allocs.txt.
     def dir4
-      return 0 unless %i[walk run].include?(phase)
-      from, to = @line
-      at = AXIS == "y" ? $game_player.y : $game_player.x
-      forward, back = AXIS == "y" ? [2, 8] : [6, 4]
-      @dir = forward unless [forward, back].include?(@dir)
+      name = phase
+      return 0 unless name == :walk || name == :run
+      at = ALONG_Y ? $game_player.y : $game_player.x
+      @dir = FORWARD unless @dir == FORWARD || @dir == BACK
       unless $game_player.moving?
-        @dir = back if @dir == forward && at >= to
-        @dir = forward if @dir == back && at <= from
+        @dir = BACK if @dir == FORWARD && at >= @line[1]
+        @dir = FORWARD if @dir == BACK && at <= @line[0]
       end
       @dir
     end
@@ -210,6 +225,57 @@ module R36SBed
       end
     end
 
+    # A value of an event's, for events.txt: plain ones as they are, the
+    # game's objects by what they are
+    def value(v, depth = 0)
+      case v
+      when *SIMPLE then v.inspect
+      when Array then depth > 1 ? "[#{v.size}]" : "[#{v.map { |e| value(e, depth + 1) }.join(',')}]"
+      when Hash
+        depth > 1 ? "{#{v.size}}" : "{#{v.map { |k, e| "#{value(k, depth + 1)}=>#{value(e, depth + 1)}" }.join(',')}}"
+      when RPG::MoveRoute then "MoveRoute(#{v.list.size},#{v.repeat},#{v.skippable})"
+      when RPG::Event then "Event#{v.id}"
+      when RPG::Event::Page then "Page"
+      when RPG::EventCommand then "Cmd#{v.code}"
+      when Game_Map then "Map#{v.map_id}"
+      when Interpreter
+        "Interpreter(#{v.running?},#{v.instance_variable_get(:@index).inspect},#{v.instance_variable_get(:@event_id).inspect})"
+      when Game_Character then "#{v.class}#{v.id}"
+      else v.class.name
+      end
+    end
+
+    def character(ch)
+      ch.instance_variables.sort.map { |iv| "#{iv}=#{value(ch.instance_variable_get(iv))}" }.join(" ")
+    end
+
+    def dump_events
+      return unless $game_map && $game_player
+      File.open(File.join(OUT, "events.txt"), "a") do |f|
+        f.puts("frame #{@frame} map #{$game_map.map_id} display #{$game_map.display_x},#{$game_map.display_y}")
+        f.puts("player #{character($game_player)}")
+        $game_map.events.keys.sort.each { |id| f.puts("ev#{id} #{character($game_map.events[id])}") }
+        $game_temp&.followers&.each_follower { |event, _follower| f.puts("follower #{character(event)}") }
+      end
+    end
+
+    # The objects the game made since the bed's work on the frame before
+    def count_allocs
+      now = GC.stat(:total_allocated_objects)
+      name = phase
+      (@allocs[name] ||= []) << (now - @alloc_mark) if @alloc_mark && name
+    end
+
+    def write_allocs
+      File.open(File.join(OUT, "allocs.txt"), "w") do |f|
+        @allocs.each do |name, counts|
+          sorted = counts.sort
+          f.puts(format("%-5s %4d frames  objects a frame: mean %7.1f  median %6d  max %7d",
+                        name, counts.size, counts.sum.fdiv(counts.size), sorted[counts.size / 2], sorted.last))
+        end
+      end
+    end
+
     def frame_done
       return unless @started
       set_tile if SETTILE == @frame
@@ -221,15 +287,19 @@ module R36SBed
         snap.dispose
       end
       dump_state if %w[1 2 3].include?(STATE)
+      dump_events if EVENTS
       @frame += 1
       if phase != name
         start = PHASES.take_while { |n, _f| n != name }.sum { |_n, f| f }
         report(name, @frame - start)
+        write_allocs if ALLOCS
       end
-      return if @frame < total_frames
-      $stdout.puts("[bed] done after #{@frame} frames")
-      $stdout.flush
-      exit!(0)
+      if @frame >= total_frames
+        $stdout.puts("[bed] done after #{@frame} frames")
+        $stdout.flush
+        exit!(0)
+      end
+      @alloc_mark = GC.stat(:total_allocated_objects) if ALLOCS
     end
 
     # The virtual clock: 1/FPS seconds a frame. The game moves characters by
@@ -237,10 +307,11 @@ module R36SBed
     # under qemu.
     def tick
       @ticks += 1
+      @now = 1000.0 + (@ticks / FPS)
     end
 
     def virtual_time
-      1000.0 + (@ticks / FPS)
+      @now
     end
   end
 
@@ -272,9 +343,9 @@ module System
   end
 end
 
-# The time of day: 9:15 on 14 February 2025, plus the virtual time gone by
+# The time of day: R36SBed::DAY plus the virtual time gone by
 def pbGetTimeNow
-  Time.local(2025, 2, 14, 9, 15, 0) + (R36SBed.virtual_time - 1000.0)
+  R36SBed::DAY + (R36SBed.virtual_time - 1000.0)
 end
 
 # Essentials shows an error in a message box, then waits half a second of
@@ -308,19 +379,21 @@ module Input
 end
 
 # Alias-chained, as preload.rb does, so that the probes, loaded after the
-# bed, can prepend to it
+# bed, can prepend to it. The game's frame ends here, where allocs.txt
+# counts it.
 class << Graphics
   alias r36s_bed_update update
-  def update(*args)
+  def update
+    R36SBed.count_allocs if R36SBed::ALLOCS && R36SBed.started
     start = R36SBed.now
-    r36s_bed_update(*args)
+    r36s_bed_update
     R36SBed.tick
     R36SBed.add(:graphics, R36SBed.now - start)
     R36SBed.frame_done
   end
 end
 
-unless ENV["BED_WRAPS"] == "0"
+unless ENV["BED_WRAPS"] == "0" || R36SBed::ALLOCS
   parts = [[Scene_Map, :update, :scene], [Scene_Map, :updateMaps, :maps],
            [Scene_Map, :updateSpritesets, :spritesets], [Interpreter, :update, :interpreter],
            [Game_Player, :update, :player], [Game_Map, :update, :game_map], [Game_Event, :update, :event_update],

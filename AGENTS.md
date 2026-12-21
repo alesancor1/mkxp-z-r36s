@@ -41,8 +41,8 @@ fix and patch on what you found:
   prepended only if the methods it expects exist (otherwise it logs that it
   was skipped).
 - Before trusting a fix, run the game's real code without and with it over
-  the same input (in the emulator, or with stub RGSS classes) and compare
-  the state every frame.
+  the same input (in the emulator, with the port's scenarios, or with stub
+  RGSS classes) and compare the state every frame.
 - `engine/runtime/preload.rb` runs before the game's scripts. Prepending to a
   method there recurses forever if the game later aliases it
   (`alias old update`): `Graphics.update` is alias-chained for that reason.
