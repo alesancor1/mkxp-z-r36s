@@ -73,6 +73,11 @@ start the game again: `x = BACK`, for example, opens the menu with X.
     each frame, and shadow checks don't rebuild their name patterns.
   - Trainer bars: repainted only when their darkness changes, instead of on
     every frame while a trainer can see you.
+  - Running: 12 tiles a second instead of 20 (the bicycle's speed), so
+    each second has fewer steps for the console to work through, and the
+    screen jumps less when it drops a frame. Your Pokémon follows at the
+    same speed. To run at the game's speed, delete
+    `ports/anil/r36s/fixes/60_run_speed.rb`.
   - Typing (names; searching the Bag, Pokédex and PC; mail; the Cable
     Club's room code): always on the game's own on-screen keyboard, its
     "Cursor" text entry, since everything else waits for a real keyboard.
